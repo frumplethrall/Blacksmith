@@ -142,6 +142,8 @@ audit: app
 	@python3 scripts/audit_app.py --sdk "$(BLACKSMITH_SDK)" --app "$(APP_BUNDLE)" $(if $(wildcard $(BLACKSMITH_RUNTIME_DIR)/bin/bs_shopkeep_runner),--expect-runtime,)
 
 test: audit | $(TBIN)
+	$(BS_CC) $(CFLAGS_TEST) tests/test_bs_app_config.c $(APP_C_OBJS) "$(BS_SDK_HOST_LIB)" "-Wl,-rpath,$(BS_SDK_LIBDIR_ABS)" -o $(TBIN)/test_bs_app_config
+	$(TBIN)/test_bs_app_config
 	$(BS_CC) $(CFLAGS_TEST) tests/test_bs_app_installer.c $(APP_C_OBJS) "$(BS_SDK_HOST_LIB)" "-Wl,-rpath,$(BS_SDK_LIBDIR_ABS)" -o $(TBIN)/test_bs_app_installer
 	$(TBIN)/test_bs_app_installer $(CURDIR)
 	$(BS_CC) $(CFLAGS_TEST) tests/test_bs_app_layers.c $(APP_C_OBJS) "$(BS_SDK_HOST_LIB)" "-Wl,-rpath,$(BS_SDK_LIBDIR_ABS)" -o $(TBIN)/test_bs_app_layers
