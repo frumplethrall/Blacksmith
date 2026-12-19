@@ -311,6 +311,24 @@ def run_self_test() -> int:
     return 0
 
 
+def resolve_cache_dir(app_data: Path) -> Path:
+    val = ""
+    conf = app_data / "Config" / "blacksmith.conf"
+    if conf.is_file():
+        for raw in conf.read_text(encoding="utf-8", errors="replace").splitlines():
+            ln = raw.split("#", 1)[0].strip()
+            if "=" in ln:
+                k, v = ln.split("=", 1)
+                if k.strip().lower() == "cache_dir" and v.strip():
+                    val = v.strip()
+    def_root = (Path.home() / "Library" / "Application Support" / "Blacksmith").resolve()
+    env_root = os.environ.get("BLACKSMITH_DIR") or os.environ.get("BLACKSMITH_APP_DATA_DIR") or ""
+    if (app_data.expanduser().resolve() == def_root or
+            (bool(env_root) and Path(env_root).expanduser().resolve() == app_data.expanduser().resolve())) and os.environ.get("BLACKSMITH_CACHE_DIR"):
+        val = os.environ["BLACKSMITH_CACHE_DIR"]
+    return Path(val).expanduser() if val else (app_data / "Cache")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--app-data-dir", type=Path, default=None)
@@ -335,7 +353,7 @@ def main() -> int:
     if not args.app_data_dir:
         raise RuntimeError("--app-data-dir is required unless using --check-latest or --self-test")
 
-    cache_dir = args.app_data_dir / "Cache" / "notproton"
+    cache_dir = resolve_cache_dir(args.app_data_dir) / "notproton"
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     expected_len = 0

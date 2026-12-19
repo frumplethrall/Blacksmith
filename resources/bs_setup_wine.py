@@ -41,6 +41,24 @@ def run_step(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None
         raise RuntimeError(f"Command failed (exit {proc.returncode}): {' '.join(cmd)}")
 
 
+def resolve_cfg_dir(app_data: Path, conf_key: str, env_key: str, sub: str) -> Path:
+    val = ""
+    conf = app_data / "Config" / "blacksmith.conf"
+    if conf.is_file():
+        for raw in conf.read_text(encoding="utf-8", errors="replace").splitlines():
+            ln = raw.split("#", 1)[0].strip()
+            if "=" in ln:
+                k, v = ln.split("=", 1)
+                if k.strip().lower() == conf_key and v.strip():
+                    val = v.strip()
+    def_root = (Path.home() / "Library" / "Application Support" / "Blacksmith").resolve()
+    env_root = os.environ.get("BLACKSMITH_DIR") or os.environ.get("BLACKSMITH_APP_DATA_DIR") or ""
+    if (app_data.expanduser().resolve() == def_root or
+            (bool(env_root) and Path(env_root).expanduser().resolve() == app_data.expanduser().resolve())) and os.environ.get(env_key):
+        val = os.environ[env_key]
+    return Path(val).expanduser() if val else (app_data / sub)
+
+
 def find_llvm_mingw_bin(explicit: Path | None, app_data: Path | None = None) -> Path | None:
     candidates: list[Path] = []
     if explicit:
@@ -51,7 +69,7 @@ def find_llvm_mingw_bin(explicit: Path | None, app_data: Path | None = None) -> 
         p = Path(env_dir)
         candidates.extend([p, p / "bin"])
     if app_data:
-        candidates.append(app_data / "Cache" / "wine-build" / "llvm-mingw" / "bin")
+        candidates.append(resolve_cfg_dir(app_data, "cache_dir", "BLACKSMITH_CACHE_DIR", "Cache") / "wine-build" / "llvm-mingw" / "bin")
     which = shutil.which("arm64ec-w64-mingw32-gcc")
     if which:
         candidates.append(Path(which).parent)
@@ -159,7 +177,7 @@ def apply_bridge_and_shelf(app_data: Path, runtime_bin: Path, fex_dir: Path, win
             subprocess.run(["codesign", "--force", "--sign", "-", str(macho)], check=False)
     subprocess.run(["codesign", "--force", "--sign", "-", str(wine_app)], check=False)
 
-    shelf_dir = app_data / "Shelves" / "shelf_wine1123"
+    shelf_dir = resolve_cfg_dir(app_data, "shelves_dir", "BLACKSMITH_SHELVES_DIR", "Shelves") / "shelf_wine1123"
     shelf_dir.mkdir(parents=True, exist_ok=True)
     shelf_conf = (
         "# Blacksmith Managed Runner Shelf: Wine 11.23 + MIT FEX-Emu 2611.1\n"
@@ -196,7 +214,7 @@ def main() -> int:
             if not shutil.which(tool):
                 log(f"[ERROR] Missing CLI tool: {tool}")
                 return 1
-        work_root = args.app_data_dir / "Cache" / "wine-build"
+        work_root = resolve_cfg_dir(args.app_data_dir, "cache_dir", "BLACKSMITH_CACHE_DIR", "Cache") / "wine-build"
         work_root.mkdir(parents=True, exist_ok=True)
         mingw_bin = ensure_llvm_mingw_bin(work_root, args.llvm_mingw_dir, args.app_data_dir)
         log(f"DONE: mstorsjo/llvm-mingw ({LLVM_MINGW_TAG}) ready at {mingw_bin}")
@@ -218,7 +236,7 @@ def main() -> int:
             log(f"[ERROR] {m}")
         return 1
 
-    work_root = args.app_data_dir / "Cache" / "wine-build"
+    work_root = resolve_cfg_dir(args.app_data_dir, "cache_dir", "BLACKSMITH_CACHE_DIR", "Cache") / "wine-build"
     work_root.mkdir(parents=True, exist_ok=True)
     mingw_bin = ensure_llvm_mingw_bin(work_root, args.llvm_mingw_dir, args.app_data_dir)
     tarball = args.tarball if args.tarball else (work_root / WINE_TARBALL_NAME)
@@ -299,7 +317,7 @@ def main() -> int:
         )
         run_step(["make", f"-j{args.jobs}"], cwd=bld_dir, env=env)
 
-        runners_dir = args.app_data_dir / "Runners"
+        runners_dir = resolve_cfg_dir(args.app_data_dir, "wine_dir", "BLACKSMITH_WINE_DIR", "Runners")
         runners_dir.mkdir(parents=True, exist_ok=True)
         out_app = runners_dir / "BlacksmithWINE.app"
         fex_dir = args.setup_dir / "fex"
