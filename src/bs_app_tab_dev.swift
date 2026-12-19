@@ -16,8 +16,12 @@ import SwiftUI
 internal struct BSDeveloperTab: View {
     @ObservedObject var model: BSAppModel
 
-    private var sdkPathDisplay: String {
+    private var sdkPathRaw: String {
         model.sdkInfo.installPath.isEmpty ? model.sdkDir : model.sdkInfo.installPath
+    }
+
+    private var sdkPathDisplay: String {
+        model.displayPath(sdkPathRaw)
     }
 
     private var sdkSizeLabel: String {
@@ -26,7 +30,7 @@ internal struct BSDeveloperTab: View {
     }
 
     private var buildCommandString: String {
-        let sdk = sdkPathDisplay
+        let sdk = model.shellPath(sdkPathRaw)
         return "clang -arch arm64 -O2 -std=c23 -fPIC -fvisibility=hidden -bundle " +
             "-I\"\(sdk)/include\" -DBS_PATRON_ENTRY_FN=p_custom_get_contract_v1 " +
             "\"\(sdk)/share/p_plugin_entry.c\" my_patron.c \"\(sdk)/lib/blacksmith.bsmith\" " +
@@ -228,7 +232,7 @@ internal struct BSDeveloperTab: View {
             if model.sdkBusy || !model.sdkStatusMessage.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     if !model.sdkStatusMessage.isEmpty {
-                        Text(model.sdkStatusMessage)
+                        Text(model.redactHome(model.sdkStatusMessage))
                             .font(.system(size: 11.5, design: .monospaced))
                             .foregroundStyle(BSTheme.sky)
                     }
@@ -393,22 +397,24 @@ internal struct BSDeveloperTab: View {
                 )
 
                 // Copyable Env Prefix Box
-                let envPrefix = model.formattedDevEnvPrefix
+                let envPrefixRaw = model.formattedDevEnvPrefix
+                let envPrefixDisplay = model.redactHome(envPrefixRaw)
+                let envPrefixShell = model.redactHomeForShell(envPrefixRaw)
                 VStack(alignment: .leading, spacing: 5) {
                     Text("ACTIVE LAUNCH ENV PREFIX")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(BSTheme.textMuted)
                     HStack(spacing: 8) {
-                        Text(envPrefix.isEmpty ? "(no overrides enabled)" : envPrefix)
+                        Text(envPrefixDisplay.isEmpty ? "(no overrides enabled)" : envPrefixDisplay)
                             .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(envPrefix.isEmpty ? BSTheme.textMuted : BSTheme.iceBright)
+                            .foregroundStyle(envPrefixDisplay.isEmpty ? BSTheme.textMuted : BSTheme.iceBright)
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Button("Copy Env") {
-                            model.copyToClipboard(envPrefix, toast: "Copied developer env overrides to clipboard")
+                            model.copyToClipboard(envPrefixShell, toast: "Copied developer env overrides to clipboard")
                         }
                         .buttonStyle(BSButtonStyle(kind: .secondary))
-                        .disabled(envPrefix.isEmpty)
+                        .disabled(envPrefixRaw.isEmpty)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
@@ -417,7 +423,7 @@ internal struct BSDeveloperTab: View {
                     .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusSm))
                 }
 
-                Text("Saved atomically to \(model.devFlagsConfPath). Active Core & BLACKSMITH_TEMPER overrides apply immediately to hardware probes & Pre-Flight.")
+                Text("Saved atomically to \(model.displayPath(model.devFlagsConfPath)). Active Core & BLACKSMITH_TEMPER overrides apply immediately to hardware probes & Pre-Flight.")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(BSTheme.textMuted)
             }

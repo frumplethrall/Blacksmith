@@ -43,7 +43,7 @@ internal struct BSPatronsCatalogTab: View {
             Text("Drop a .patron Bundle Here to Install")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(dropTargeted ? BSTheme.iceBright : BSTheme.textPrimary)
-            Text("Patrons are verified statically via Contents/Resources/manifest.conf (zero dlopen) and copied into \(model.patronsDir).")
+            Text("Patrons are verified statically via Contents/Resources/manifest.conf (zero dlopen) and copied into \(model.displayPath(model.patronsDir)).")
                 .font(.system(size: 12))
                 .foregroundStyle(BSTheme.textSecondary)
                 .multilineTextAlignment(.center)
@@ -124,7 +124,7 @@ internal struct BSPatronsCatalogTab: View {
                             .font(.system(size: 12))
                             .foregroundStyle(BSTheme.textSecondary)
                         if model.techDetails {
-                            Text("\(p.stem) · ABI v\(p.sdkAbi) · \(p.fullPath)")
+                            Text("\(p.stem) · ABI v\(p.sdkAbi) · \(model.displayPath(p.fullPath))")
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(BSTheme.sky)
                                 .lineLimit(2)
@@ -239,7 +239,7 @@ internal struct BSRuntimesTab: View {
             }
 
             if !model.wineSetupStatus.isEmpty {
-                Text(model.wineSetupStatus)
+                Text(model.redactHome(model.wineSetupStatus))
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(BSTheme.ice)
             }
@@ -294,7 +294,7 @@ internal struct BSRuntimesTab: View {
                 Text("Drop an Existing BlacksmithWINE.app Here to Import & Sync Bridge")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(wineDropTargeted ? BSTheme.iceBright : BSTheme.textSecondary)
-                Text("Target: \(model.runnersDir)/BlacksmithWINE.app")
+                Text("Target: \(model.displayPath(model.runnersDir))/BlacksmithWINE.app")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(BSTheme.textMuted)
             }
@@ -400,7 +400,7 @@ internal struct BSRuntimesTab: View {
                 }
 
                 if !model.notprotonSetup.status.isEmpty {
-                    Text(model.notprotonSetup.status)
+                    Text(model.redactHome(model.notprotonSetup.status))
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(BSTheme.ice)
                 }
@@ -448,7 +448,7 @@ internal struct BSRuntimesTab: View {
 
         // Discovered Runner Shelves (strictly from App Data Root)
         VStack(alignment: .leading, spacing: 10) {
-            Text("INSTALLED WINE / RUNNER SHELVES (\(model.shelvesDir))")
+            Text("INSTALLED WINE / RUNNER SHELVES (\(model.displayPath(model.shelvesDir)))")
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(BSTheme.textMuted)
 
@@ -480,7 +480,7 @@ internal struct BSRuntimesTab: View {
                                     if !rt.abi.isEmpty { BSMonoPill(text: rt.abi, fg: BSTheme.textSecondary) }
                                 }
                                 if model.techDetails {
-                                    Text(rt.path)
+                                    Text(model.displayPath(rt.path))
                                         .font(.system(size: 11, design: .monospaced))
                                         .foregroundStyle(BSTheme.textMuted)
                                 }
@@ -601,7 +601,7 @@ internal struct BSShelvesTab: View {
             Text("Drop a Shelf Folder (containing shelf.conf) Here to Install")
                 .font(.system(size: 13.5, weight: .bold))
                 .foregroundStyle(shelfDropTargeted ? BSTheme.iceBright : BSTheme.textPrimary)
-            Text("Empty by default. Installed into \(model.shelvesDir) without modifying sealed Blacksmith.app.")
+            Text("Empty by default. Installed into \(model.displayPath(model.shelvesDir)) without modifying sealed Blacksmith.app.")
                 .font(.system(size: 12))
                 .foregroundStyle(BSTheme.textSecondary)
                 .multilineTextAlignment(.center)
@@ -634,7 +634,7 @@ internal struct BSShelvesTab: View {
         }
 
         if model.shelves.isEmpty {
-            Text("No Shelves installed yet in \(model.shelvesDir). Drag a Shelf folder above, click + Import Shelf…, or install Wine 11.23 + FEX in 04 Runtimes.")
+            Text("No Shelves installed yet in \(model.displayPath(model.shelvesDir)). Drag a Shelf folder above, click + Import Shelf…, or install Wine 11.23 + FEX in 04 Runtimes.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(BSTheme.textSecondary)
                 .frame(maxWidth: .infinity)
@@ -662,7 +662,7 @@ internal struct BSShelvesTab: View {
                                 .font(.system(size: 12))
                                 .foregroundStyle(BSTheme.textSecondary)
                             if model.techDetails {
-                                Text(s.path)
+                                Text(model.displayPath(s.path))
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(BSTheme.textMuted)
                             }
@@ -707,7 +707,7 @@ internal struct BSShelvesTab: View {
                 Text("Drop a .bsmith Scene Cast Here (e.g. vol.bsmith)")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(castDropTargeted ? BSTheme.iceBright : BSTheme.textPrimary)
-                Text("Verified as a 64-bit Mach-O .bsmith library, ad-hoc signed, and installed into \(model.castsDir).")
+                Text("Verified as a 64-bit Mach-O .bsmith library, ad-hoc signed, and installed into \(model.displayPath(model.castsDir)).")
                     .font(.system(size: 12))
                     .foregroundStyle(BSTheme.textSecondary)
             }
@@ -756,7 +756,7 @@ internal struct BSShelvesTab: View {
                                 BSStatusBadge(text: "INSTALLED", tone: .ok)
                             }
                             if model.techDetails {
-                                Text(c.fullPath)
+                                Text(model.displayPath(c.fullPath))
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(BSTheme.textMuted)
                             }
@@ -869,12 +869,12 @@ internal struct BSStoresTab: View {
             }
 
             if !model.notprotonSetup.status.isEmpty {
-                Text(model.notprotonSetup.status)
+                Text(model.redactHome(model.notprotonSetup.status))
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(BSTheme.ice)
             }
             if !model.installerMessage.isEmpty {
-                Text(model.installerMessage)
+                Text(model.redactHome(model.installerMessage))
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(BSTheme.statusWarn)
             }
@@ -1140,7 +1140,7 @@ internal struct BSLogsAndCacheTab: View {
             // Game Folder Header Bar
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(game.blacksmithDir)
+                    Text(model.displayPath(game.blacksmithDir))
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(BSTheme.ice)
                         .lineLimit(1)
@@ -1376,7 +1376,7 @@ internal struct BSLogsAndCacheTab: View {
             .background(BSTheme.bgElevated)
 
             if model.cacheFiles.isEmpty {
-                Text("No cache files present under \(game.blacksmithDir)/Cache/.")
+                Text("No cache files present under \(model.displayPath(game.blacksmithDir))/Cache/.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(BSTheme.textMuted)
                     .padding(20)

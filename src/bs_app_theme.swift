@@ -25,6 +25,109 @@ internal func appReadBoundedCString(_ base: UnsafeRawPointer, offset: Int, maxLe
     return String(cString: tmp)
 }
 
+private func bsNormalizedHome(_ homeDir: String) -> String {
+    var h = homeDir
+    while h.count > 1 && h.hasSuffix("/") {
+        h.removeLast()
+    }
+    return (h.isEmpty || h == "/") ? "" : h
+}
+
+private func bsStripHomePrefix(_ path: String, homeDir: String) -> Substring? {
+    let norm = bsNormalizedHome(homeDir)
+    guard !norm.isEmpty else { return nil }
+    let priv = "/private" + norm
+    for prefix in [priv, norm] {
+        if path.count == prefix.count,
+           path.compare(prefix, options: .caseInsensitive) == .orderedSame {
+            return path[path.endIndex...]
+        }
+        let slashPrefix = prefix + "/"
+        if path.count >= slashPrefix.count,
+           let range = path.range(of: slashPrefix, options: [.anchored, .caseInsensitive]) {
+            return path[range.upperBound...]
+        }
+    }
+    return nil
+}
+
+/// Replaces the user's home directory prefix with `~` / `~/` for safe UI display.
+internal func bsDisplayPath(_ path: String, homeDir: String) -> String {
+    guard let rel = bsStripHomePrefix(path, homeDir: homeDir) else { return path }
+    return rel.isEmpty ? "~" : "~/" + rel
+}
+
+/// Replaces the user's home directory prefix with `$HOME` / `$HOME/` for valid
+/// double-quoted shell commands without leaking the local username.
+internal func bsShellPath(_ path: String, homeDir: String) -> String {
+    guard let rel = bsStripHomePrefix(path, homeDir: homeDir) else { return path }
+    return rel.isEmpty ? "$HOME" : "$HOME/" + rel
+}
+
+private func bsReplaceHomeToken(_ text: String, target: String, with replacement: String) -> String {
+    guard !target.isEmpty,
+          let first = text.range(of: target, options: .caseInsensitive) else {
+        return text
+    }
+    var out = ""
+    out.reserveCapacity(text.count)
+    var cur = text.startIndex
+    var nextRange: Range<String.Index>? = first
+    while let range = nextRange {
+        out.append(contentsOf: text[cur..<range.lowerBound])
+        let after = range.upperBound
+        let replace: Bool
+        if after == text.endIndex {
+            replace = true
+        } else {
+            let ch = text[after]
+            if ch == "/" || ch == " " || ch == "\t" || ch == "\n" || ch == "\r" ||
+                ch == "\"" || ch == "'" || ch == ")" || ch == "]" || ch == "}" ||
+                ch == "," || ch == ";" || ch == ":" {
+                replace = true
+            } else if ch == "." {
+                let afterDot = text.index(after: after)
+                if afterDot == text.endIndex {
+                    replace = true
+                } else {
+                    let dn = text[afterDot]
+                    replace = (dn == " " || dn == "\t" || dn == "\n" || dn == "\r" ||
+                               dn == ")" || dn == "]" || dn == "\"" || dn == "'")
+                }
+            } else {
+                replace = false
+            }
+        }
+        if replace {
+            out.append(contentsOf: replacement)
+        } else {
+            out.append(contentsOf: text[range])
+        }
+        cur = after
+        nextRange = text.range(of: target, options: .caseInsensitive, range: cur..<text.endIndex)
+    }
+    out.append(contentsOf: text[cur..<text.endIndex])
+    return out
+}
+
+/// Redacts all occurrences of the active user's home directory inside logs,
+/// toasts, status text, and alerts to `~` / `~/`.
+internal func bsRedactHomePaths(_ text: String, homeDir: String) -> String {
+    let norm = bsNormalizedHome(homeDir)
+    guard !norm.isEmpty, !text.isEmpty else { return text }
+    let step1 = bsReplaceHomeToken(text, target: "/private" + norm, with: "~")
+    return bsReplaceHomeToken(step1, target: norm, with: "~")
+}
+
+/// Redacts all occurrences of the active user's home directory inside shell
+/// strings (e.g. copyable env prefixes) to `$HOME` / `$HOME/`.
+internal func bsRedactHomePathsForShell(_ text: String, homeDir: String) -> String {
+    let norm = bsNormalizedHome(homeDir)
+    guard !norm.isEmpty, !text.isEmpty else { return text }
+    let step1 = bsReplaceHomeToken(text, target: "/private" + norm, with: "$HOME")
+    return bsReplaceHomeToken(step1, target: norm, with: "$HOME")
+}
+
 internal enum BSTheme {
     private static func hex(_ rgb: UInt32) -> Color {
         Color(

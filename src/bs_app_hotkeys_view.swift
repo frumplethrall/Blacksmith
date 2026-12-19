@@ -35,7 +35,7 @@ internal struct BSHotkeysCard: View {
             }
 
             if !model.hotkeyError.isEmpty {
-                Text(model.hotkeyError)
+                Text(model.redactHome(model.hotkeyError))
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(BSTheme.statusErrText)
                     .padding(.horizontal, 10)
@@ -104,7 +104,7 @@ internal struct BSHotkeysCard: View {
             }
 
             if model.techDetails {
-                Text("Config: \(model.hotkeysConfPath)")
+                Text("Config: \(model.displayPath(model.hotkeysConfPath))")
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(BSTheme.textMuted)
             }

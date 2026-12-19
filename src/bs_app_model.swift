@@ -387,15 +387,11 @@ internal final class BSAppModel: ObservableObject {
         let legacyGames = "\(appDataDir)/game_dirs.conf"
         self.extraGamesConf = (Self.cPathExists(cfgGames) || !Self.cPathExists(legacyGames))
             ? cfgGames : legacyGames
-        let adSdk = "\(appDataDir)/SDK"
-        let appSdk = "\(appsDir)/Blacksmith/SDK"
-        self.sdkDir = (Self.cPathExists("\(adSdk)/share/blacksmith-sdk.mk") || !Self.cPathExists("\(appSdk)/share/blacksmith-sdk.mk"))
-            ? adSdk : appSdk
+        self.sdkDir = "\(appDataDir)/SDK"
         self.bundledSdkDir = "\(selfAppPath)/Contents/Resources/SDK"
         let adHost = "\(appDataDir)/Runtime/bin/blacksmith.bsmith"
         let selfHost = "\(selfAppPath)/Contents/Resources/runtime/bin/blacksmith.bsmith"
-        let instHost = "\(appsDir)/Blacksmith/SDK/lib/blacksmith.bsmith"
-        self.hostBsmithPath = Self.cPathExists(adHost) ? adHost : (Self.cPathExists(selfHost) ? selfHost : instHost)
+        self.hostBsmithPath = Self.cPathExists(adHost) ? adHost : selfHost
         self.devFlagsConfPath = "\(appDataDir)/Config/dev_flags.conf"
         self.hotkeysConfPath = "\(appDataDir)/Config/hotkeys.conf"
         self.appVersion = BS_APP_VER_STRING
@@ -615,7 +611,7 @@ internal final class BSAppModel: ObservableObject {
                 guard let self else { return }
                 self.installerBusy = false
                 if self.terminating { return }
-                self.installerMessage = msg
+                self.installerMessage = self.redactHome(msg)
                 self.refreshAllSync()
                 self.showToast(msg, canUndo: false)
             }
@@ -802,7 +798,7 @@ internal final class BSAppModel: ObservableObject {
         if rc == BS_APP_OK.rawValue {
             syncPatronsFromC()
             refreshInstallerStatus()
-            showToast("Imported Patron into \(patronsDir)", canUndo: false)
+            showToast("Imported Patron into \(displayPath(patronsDir))", canUndo: false)
         } else {
             let msg = (errBuf[0] != 0) ? String(cString: errBuf) : "Import failed"
             showToast(msg, canUndo: false)
@@ -830,7 +826,7 @@ internal final class BSAppModel: ObservableObject {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Remove \(item.displayName)?"
-        alert.informativeText = "This removes \(item.filename) from \(patronsDir)."
+        alert.informativeText = "This removes \(item.filename) from \(displayPath(patronsDir))."
         alert.addButton(withTitle: "Remove")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -861,6 +857,7 @@ internal final class BSAppModel: ObservableObject {
         let pDir = patronsDir
         let cDir = castsDir
         let cPath = patronsConfPath
+        let hDir = homeDir
         var liveFlags = makeCDevFlags(devFlags)
         bs_app_dev_apply_live_env(&liveFlags)
         DispatchQueue.global(qos: .userInitiated).async(group: opGroup) { [weak self] in
@@ -884,12 +881,13 @@ internal final class BSAppModel: ObservableObject {
             for i in 0..<stepCount {
                 let sPtr = stepsBase.advanced(by: i * stride)
                 let st = sPtr.assumingMemoryBound(to: bs_app_preflight_step_t.self).pointee
+                let rawText = appReadBoundedCString(sPtr, offset: txtOff, maxLen: 224)
                 steps.append(BSPreflightStep(
                     id: i,
                     elapsedMs: st.elapsed_ms,
                     severity: st.severity,
                     tag: appReadBoundedCString(sPtr, offset: tagOff, maxLen: 24),
-                    text: appReadBoundedCString(sPtr, offset: txtOff, maxLen: 224)
+                    text: bsRedactHomePaths(rawText, homeDir: hDir)
                 ))
             }
             let res = BSPreflightResult(
@@ -1179,8 +1177,9 @@ internal final class BSAppModel: ObservableObject {
         showToast("Opened \(fname)", canUndo: false)
     }
 
-    private nonisolated static func parseLogLines(_ full: String) -> [BSLogLineRow] {
-        let rawLines = full.split(separator: "\n", omittingEmptySubsequences: false)
+    private nonisolated static func parseLogLines(_ full: String, homeDir: String) -> [BSLogLineRow] {
+        let sanitized = bsRedactHomePaths(full, homeDir: homeDir)
+        let rawLines = sanitized.split(separator: "\n", omittingEmptySubsequences: false)
         var parsed: [BSLogLineRow] = []
         parsed.reserveCapacity(min(rawLines.count, 4096))
         for (idx, sub) in rawLines.enumerated() {
@@ -1205,6 +1204,7 @@ internal final class BSAppModel: ObservableObject {
         if terminating { return }
         logReadGen &+= 1
         let gen = logReadGen
+        let hDir = homeDir
         logsLoading = true
         activeBinaryEntryNote = ""
 
@@ -1261,7 +1261,7 @@ internal final class BSAppModel: ObservableObject {
                 if rc == BS_APP_OK.rawValue, let ptr = textPtr {
                     defer { bs_mem_host_free(nil, ptr) }
                     let full = String(cString: ptr)
-                    parsed = Self.parseLogLines(full)
+                    parsed = Self.parseLogLines(full, homeDir: hDir)
                 }
             }
 
@@ -1292,7 +1292,7 @@ internal final class BSAppModel: ObservableObject {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Prune \(toDrop) Older Archive(s)?"
-        alert.informativeText = "This permanently deletes \(toDrop) older .nibble/log file(s) in \(game.nibblerDir), keeping only the newest session."
+        alert.informativeText = "This permanently deletes \(toDrop) older .nibble/log file(s) in \(displayPath(game.nibblerDir)), keeping only the newest session."
         alert.addButton(withTitle: "Prune Old")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -1333,7 +1333,8 @@ internal final class BSAppModel: ObservableObject {
         }
         let patJson = activePats.map { "    \"\($0)\"" }.joined(separator: ",\n")
         let nibName = nibbles.first(where: { $0.fullPath == selectedNibblePath })?.filename ?? "none"
-        compatSnippetText = """
+        let ovDisp = displayPath(sysInfo.overrideSpec)
+        compatSnippetText = redactHome("""
         ### Blacksmith Compatibility Report
         ```json
         {
@@ -1342,7 +1343,7 @@ internal final class BSAppModel: ObservableObject {
           "core_version": "\(hostVersion)",
           "abi_gen": \(hostAbiGen),
           "hardware": "\(sysInfo.chipName.isEmpty ? sysInfo.cpuBrand : sysInfo.chipName) (Apple\(sysInfo.gpuFamily) · \(sysInfo.ramGB) GB UMA)",
-          "temper": "\(sysInfo.temperId.isEmpty ? "unknown" : sysInfo.temperId)\(sysInfo.temperIsOverridden ? " [override: \(sysInfo.overrideSpec)]" : " [live]")",
+          "temper": "\(sysInfo.temperId.isEmpty ? "unknown" : sysInfo.temperId)\(sysInfo.temperIsOverridden ? " [override: \(ovDisp)]" : " [live]")",
           "macos": "\(sysInfo.macosVersion)",
           "runtime": "blacksmith.bsmith v\(hostVersion) (Metal \(sysInfo.metal41Ready ? "4.1" : (sysInfo.metal4Ready ? "4.0" : "3")) · Forge C23 ABI v1)",
           "nibble_archive": "\(nibName)",
@@ -1351,7 +1352,7 @@ internal final class BSAppModel: ObservableObject {
           ]
         }
         ```
-        """
+        """)
         activeModal = .compatSnippet
     }
 
@@ -1457,7 +1458,7 @@ internal final class BSAppModel: ObservableObject {
             if let ov = temperOverride {
                 let msg = ov.isEmpty
                     ? "Reset Temper to Live Auto-Detect & re-probed hardware"
-                    : "Active Temper override set to '\(ov)' & re-probed Core"
+                    : "Active Temper override set to '\(displayPath(ov))' & re-probed Core"
                 showToast(msg, canUndo: false)
             } else {
                 showToast("Saved developer overrides to dev_flags.conf", canUndo: false)
@@ -1547,6 +1548,7 @@ internal final class BSAppModel: ObservableObject {
         }
 
         let dstDir = sdkDir
+        let dstDisp = displayPath(dstDir)
         sdkBusy = true
         sdkStatusMessage = "Staging pure-C23 headers, blacksmith.bsmith, blacksmith-sdk.mk & blacksmith-sdk.pc…"
         DispatchQueue.global(qos: .userInitiated).async(group: opGroup) { [weak self] in
@@ -1561,7 +1563,7 @@ internal final class BSAppModel: ObservableObject {
                 }
                 if rc == BS_APP_OK.rawValue {
                     ok = true
-                    msg = "Installed & verified Blacksmith Patron SDK at \(dstDir)"
+                    msg = "Installed & verified Blacksmith Patron SDK at \(dstDisp)"
                 } else {
                     let detail = (errBuf[0] != 0) ? String(cString: errBuf) : "SDK install failed"
                     msg = "SDK install failed: \(detail)"
@@ -1571,7 +1573,7 @@ internal final class BSAppModel: ObservableObject {
                 guard let self else { return }
                 self.sdkBusy = false
                 if self.terminating { return }
-                self.sdkStatusMessage = ok ? "" : msg
+                self.sdkStatusMessage = ok ? "" : self.redactHome(msg)
                 self.probeSdkAsync()
                 self.showToast(msg, canUndo: false)
             }
@@ -1580,24 +1582,25 @@ internal final class BSAppModel: ObservableObject {
 
     func uninstallSdk() {
         if sdkBusy || terminating { return }
+        let dstDisp = displayPath(sdkDir)
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Uninstall Blacksmith Patron SDK?"
-        alert.informativeText = "This removes \(sdkDir). Installed Patrons and Blacksmith.app are unaffected."
+        alert.informativeText = "This removes \(dstDisp). Installed Patrons and Blacksmith.app are unaffected."
         alert.addButton(withTitle: "Uninstall SDK")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
         let dstDir = sdkDir
         sdkBusy = true
-        sdkStatusMessage = "Removing \(dstDir)…"
+        sdkStatusMessage = "Removing \(dstDisp)…"
         DispatchQueue.global(qos: .userInitiated).async(group: opGroup) { [weak self] in
             var msg = ""
             if let errBuf = appAllocZeroed(CChar.self, count: 256) {
                 defer { bs_mem_host_free(nil, errBuf) }
                 let rc = dstDir.withCString { bs_app_dev_uninstall_sdk($0, errBuf, 256) }
                 if rc == BS_APP_OK.rawValue {
-                    msg = "Uninstalled Blacksmith Patron SDK from \(dstDir)"
+                    msg = "Uninstalled Blacksmith Patron SDK from \(dstDisp)"
                 } else {
                     let detail = (errBuf[0] != 0) ? String(cString: errBuf) : "Uninstall failed"
                     msg = "SDK uninstall failed: \(detail)"
@@ -1652,7 +1655,7 @@ internal final class BSAppModel: ObservableObject {
     }
 
     func openScaffoldModal() {
-        let sdk = sdkInfo.installPath.isEmpty ? sdkDir : sdkInfo.installPath
+        let sdk = displayPath(sdkInfo.installPath.isEmpty ? sdkDir : sdkInfo.installPath)
         scaffoldTemplateText = """
         /*
          * Out-of-Tree Blacksmith Patron Starter (Pure C23 — Zero Blacksmith Source Access)
@@ -1751,7 +1754,7 @@ internal final class BSAppModel: ObservableObject {
 
     func showToast(_ message: String, canUndo: Bool) {
         toastWorkItem?.cancel()
-        toastText = message
+        toastText = redactHome(message)
         toastCanUndo = canUndo && !undoStack.isEmpty
         toastVisible = true
         let item = DispatchWorkItem { [weak self] in

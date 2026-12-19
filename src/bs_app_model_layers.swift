@@ -82,6 +82,24 @@ internal struct BSHotkeyRow: Identifiable, Equatable {
 
 extension BSAppModel {
 
+    // MARK: - Single-Source Home Path Display & Redaction
+
+    func displayPath(_ path: String) -> String {
+        bsDisplayPath(path, homeDir: homeDir)
+    }
+
+    func shellPath(_ path: String) -> String {
+        bsShellPath(path, homeDir: homeDir)
+    }
+
+    func redactHome(_ text: String) -> String {
+        bsRedactHomePaths(text, homeDir: homeDir)
+    }
+
+    func redactHomeForShell(_ text: String) -> String {
+        bsRedactHomePathsForShell(text, homeDir: homeDir)
+    }
+
     // MARK: - Gameplay Prerequisites & Installer Probe
 
     var steamReady: Bool {
@@ -173,7 +191,7 @@ extension BSAppModel {
         if rc == BS_APP_OK.rawValue {
             reloadShelves()
             reloadWineStatus()
-            showToast("Installed Shelf into \(shelvesDir)", canUndo: false)
+            showToast("Installed Shelf into \(displayPath(shelvesDir))", canUndo: false)
         } else {
             let msg = (errBuf[0] != 0) ? String(cString: errBuf) : "Shelf install failed"
             showToast(msg, canUndo: false)
@@ -197,7 +215,7 @@ extension BSAppModel {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Remove Shelf '\(shelf.title)'?"
-        alert.informativeText = "This removes \(shelvesDir)/\(shelf.id) from Blacksmith App Data."
+        alert.informativeText = "This removes \(displayPath("\(shelvesDir)/\(shelf.id)")) from Blacksmith App Data."
         alert.addButton(withTitle: "Remove")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -276,7 +294,7 @@ extension BSAppModel {
         }
         if rc == BS_APP_OK.rawValue {
             reloadCasts()
-            showToast("Installed Cast into \(castsDir)", canUndo: false)
+            showToast("Installed Cast into \(displayPath(castsDir))", canUndo: false)
         } else {
             let msg = (errBuf[0] != 0) ? String(cString: errBuf) : "Cast install failed"
             showToast(msg, canUndo: false)
@@ -300,7 +318,7 @@ extension BSAppModel {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Remove Cast '\(cast.filename)'?"
-        alert.informativeText = "This removes \(cast.fullPath) from Blacksmith App Data."
+        alert.informativeText = "This removes \(displayPath(cast.fullPath)) from Blacksmith App Data."
         alert.addButton(withTitle: "Remove")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -351,7 +369,7 @@ extension BSAppModel {
 
     private func appendWineSetupLog(_ chunk: String) {
         guard !chunk.isEmpty else { return }
-        wineSetupLog += chunk
+        wineSetupLog += redactHome(chunk)
         if wineSetupLog.count > 48000 {
             let trimStart = wineSetupLog.index(wineSetupLog.endIndex, offsetBy: -36000)
             wineSetupLog = "… (earlier output trimmed)\n" + String(wineSetupLog[trimStart...])
@@ -433,7 +451,7 @@ extension BSAppModel {
             pipe.fileHandleForReading.readabilityHandler = nil
             wineSetupProcess = nil
             wineSetupBusy = false
-            let msg = "Failed to launch bs_setup_wine.py: \(error.localizedDescription)"
+            let msg = redactHome("Failed to launch bs_setup_wine.py: \(error.localizedDescription)")
             wineSetupStatus = msg
             appendWineSetupLog("[ERROR] \(msg)\n")
             showToast(msg, canUndo: false)
@@ -464,7 +482,7 @@ extension BSAppModel {
             appendWineSetupLog("[Xcode CLT] Launched /usr/bin/xcode-select --install\n")
             showToast(msg, canUndo: false)
         } catch {
-            let msg = "Failed to launch xcode-select --install: \(error.localizedDescription)"
+            let msg = redactHome("Failed to launch xcode-select --install: \(error.localizedDescription)")
             wineSetupStatus = msg
             appendWineSetupLog("[ERROR] \(msg)\n")
             showToast(msg, canUndo: false)
@@ -539,7 +557,7 @@ extension BSAppModel {
             pipe.fileHandleForReading.readabilityHandler = nil
             wineSetupProcess = nil
             wineSetupBusy = false
-            let msg = "Failed to launch LLVM-MinGW installer: \(error.localizedDescription)"
+            let msg = redactHome("Failed to launch LLVM-MinGW installer: \(error.localizedDescription)")
             wineSetupStatus = msg
             appendWineSetupLog("[ERROR] \(msg)\n")
             showToast(msg, canUndo: false)
@@ -550,7 +568,7 @@ extension BSAppModel {
 
     private func appendNotProtonLog(_ chunk: String) {
         guard !chunk.isEmpty else { return }
-        notprotonSetup.log += chunk
+        notprotonSetup.log += redactHome(chunk)
         if notprotonSetup.log.count > 32000 {
             let trimStart = notprotonSetup.log.index(notprotonSetup.log.endIndex, offsetBy: -24000)
             notprotonSetup.log = "… (earlier output trimmed)\n" + String(notprotonSetup.log[trimStart...])
@@ -704,8 +722,8 @@ extension BSAppModel {
                     }
                     let okMsg = openAfter
                         ? "Installed NotProton\(vStr) and opened NotProton.app — click Install inside NotProton to unlock Steam Compatibility Mode."
-                        : "Installed NotProton\(vStr) into \(targetApps)/NotProton.app."
-                    self.notprotonSetup.status = okMsg
+                        : "Installed NotProton\(vStr) into \(self.displayPath("\(targetApps)/NotProton.app"))."
+                    self.notprotonSetup.status = self.redactHome(okMsg)
                     self.showToast("Installed NotProton\(vStr)", canUndo: false)
                 } else {
                     let failMsg = "NotProton download stopped (exit \(code)). Review log below."
@@ -721,7 +739,7 @@ extension BSAppModel {
             pipe.fileHandleForReading.readabilityHandler = nil
             notprotonSetupProcess = nil
             notprotonSetup.busy = false
-            let msg = "Failed to launch bs_setup_notproton.py: \(error.localizedDescription)"
+            let msg = redactHome("Failed to launch bs_setup_notproton.py: \(error.localizedDescription)")
             notprotonSetup.status = msg
             appendNotProtonLog("[ERROR] \(msg)\n")
             showToast(msg, canUndo: false)
@@ -765,7 +783,7 @@ extension BSAppModel {
                 guard let self else { return }
                 self.wineSetupBusy = false
                 if self.terminating { return }
-                self.wineSetupStatus = msg
+                self.wineSetupStatus = self.redactHome(msg)
                 self.reloadWineStatus()
                 self.reloadShelves()
                 self.refreshInstallerStatus()
@@ -813,7 +831,7 @@ extension BSAppModel {
                 guard let self else { return }
                 self.wineSetupBusy = false
                 if self.terminating { return }
-                self.wineSetupStatus = msg
+                self.wineSetupStatus = self.redactHome(msg)
                 self.reloadWineStatus()
                 self.reloadShelves()
                 self.refreshInstallerStatus()
@@ -939,7 +957,7 @@ extension BSAppModel {
             hotkeyError = "Conflict: that shortcut is already assigned to another Blacksmith action."
             showToast("Shortcut conflict — pick a unique key combo", canUndo: false)
         } else {
-            hotkeyError = "Failed to save \(hotkeysConfPath) (code \(rc))."
+            hotkeyError = "Failed to save \(displayPath(hotkeysConfPath)) (code \(rc))."
             showToast("Failed to save hotkeys.conf", canUndo: false)
         }
     }

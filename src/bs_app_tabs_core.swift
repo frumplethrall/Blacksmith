@@ -387,7 +387,7 @@ internal struct BSOverviewTab: View {
             }
 
             if !model.installerMessage.isEmpty {
-                Text(model.installerMessage)
+                Text(model.redactHome(model.installerMessage))
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(BSTheme.ice)
             }
@@ -475,7 +475,7 @@ internal struct BSOverviewTab: View {
                 model.activeTab = .boot
             }
             quickTile("Import & Manage Patrons",
-                      "Drop local .patron packages into App Data (\(model.patronsDir)) or browse upcoming repo feeds.") {
+                      "Drop local .patron packages into App Data (\(model.displayPath(model.patronsDir))) or browse upcoming repo feeds.") {
                 model.activeTab = .catalog
             }
             quickTile("Manage Shelves & Casts (\(model.shelves.count) Shelves · \(model.casts.count) Casts)",
@@ -632,7 +632,7 @@ internal struct BSBootOrderTab: View {
 
             if model.patrons.isEmpty {
                 VStack(spacing: 8) {
-                    Text("No Patrons Installed in \(model.patronsDir)")
+                    Text("No Patrons Installed in \(model.displayPath(model.patronsDir))")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(BSTheme.textPrimary)
                     Text("Blacksmith Core boots standalone with 0 Patrons. Drop .patron bundles into your Patrons folder or click Import .patron… (overlay.patron is recommended for HUD/overlays).")
@@ -704,7 +704,7 @@ internal struct BSBootOrderTab: View {
                             Text("\(sel.filename) · v\(sel.version) · Forge ABI v\(sel.sdkAbi)\(sel.sdkMinVersion.isEmpty ? "" : " · Min SDK v\(sel.sdkMinVersion)")")
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(BSTheme.sky)
-                            Text(sel.fullPath)
+                            Text(model.displayPath(sel.fullPath))
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(BSTheme.textMuted)
                                 .lineLimit(2)
@@ -737,7 +737,7 @@ internal struct BSBootOrderTab: View {
             .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
         }
 
-        Text("Config: \(model.patronsConfPath)")
+        Text("Config: \(model.displayPath(model.patronsConfPath))")
             .font(.system(size: 11, design: .monospaced))
             .foregroundStyle(BSTheme.textMuted)
     }

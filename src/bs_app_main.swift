@@ -216,7 +216,7 @@ private func launchPatronsTabDetached(selfApp: String, patronsDir: String) {
     }
 }
 
-private func runWarnMissingCapAlert(_ opts: CliOpts, selfApp: String, patronsDir: String) -> Int32 {
+private func runWarnMissingCapAlert(_ opts: CliOpts, selfApp: String, patronsDir: String, homeDir: String) -> Int32 {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     if let appIcon = BSBrandAssets.loadImage(named: "AppIcon", ext: "icns") {
@@ -236,7 +236,7 @@ private func runWarnMissingCapAlert(_ opts: CliOpts, selfApp: String, patronsDir
     if !disabled.isEmpty {
         body += "\n\nDisabled in patrons.conf (re-enable in Patron Load Order):\n• \(disabled)"
     }
-    body += "\n\nPatrons folder:\n\(patronsDir)"
+    body += "\n\nPatrons folder:\n\(bsDisplayPath(patronsDir, homeDir: homeDir))"
 
     let alert = NSAlert()
     alert.alertStyle = .warning
@@ -586,7 +586,7 @@ struct BlacksmithAppMain {
             let patronsDir = resolvePatronsDir(opts, appDataDir: appDataDir)
             let patronsConf = resolvePatronsConf(opts, appDataDir: appDataDir)
             if opts.mode == .warnMissingCap {
-                return runWarnMissingCapAlert(opts, selfApp: selfApp, patronsDir: patronsDir)
+                return runWarnMissingCapAlert(opts, selfApp: selfApp, patronsDir: patronsDir, homeDir: home)
             }
 
             let patronsOpt: OpaquePointer? = patronsDir.withCString { dirPtr in

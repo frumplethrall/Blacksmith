@@ -159,7 +159,7 @@ internal struct BSTemperPanel: View {
                     }
                     Text(
                         sys.temperIsOverridden
-                            ? "Downward-clamped via BLACKSMITH_TEMPER=\(sys.overrideSpec) · Core enforces limits & fences at boot (never over-claims host silicon)."
+                            ? "Downward-clamped via BLACKSMITH_TEMPER=\(model.displayPath(sys.overrideSpec)) · Core enforces limits & fences at boot (never over-claims host silicon)."
                             : "Auto-detected from live macOS sysctl + Metal 4 device probe and exposed to Patrons through forge.temper.v1."
                     )
                     .font(.system(size: 12))
@@ -179,7 +179,7 @@ internal struct BSTemperPanel: View {
                                 .tag(p.temperId)
                         }
                         if isCustomPathOverride {
-                            Text("Custom: \(model.devFlags.temperOverride)")
+                            Text("Custom: \(model.displayPath(model.devFlags.temperOverride))")
                                 .tag(model.devFlags.temperOverride)
                         }
                     }

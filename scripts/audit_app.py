@@ -19,6 +19,28 @@ RAW_MEM_RE = re.compile(
     r"(?:^|[^A-Za-z0-9_])(memcpy|memmove|memset|malloc|calloc|realloc|free)\s*\("
 )
 SWIFT_UNSAFE_ZERO_IDX_RE = re.compile(r"\.[A-Za-z_][A-Za-z0-9_]*\s*\[\s*0\s*\]")
+SWIFT_UI_VIEW_FILES = (
+    "src/bs_app_tabs_core.swift",
+    "src/bs_app_tabs_tools.swift",
+    "src/bs_app_tab_dev.swift",
+    "src/bs_app_modals.swift",
+    "src/bs_app_hotkeys_view.swift",
+    "src/bs_app_temper_view.swift",
+    "src/bs_app_updates_ui.swift",
+)
+SWIFT_RAW_UI_PATH_RE = re.compile(
+    r"\\\(\s*(?:"
+    r"model\.(?:appDataDir|patronsDir|shelvesDir|castsDir|runnersDir|"
+    r"patronsConfPath|devFlagsConfPath|hotkeysConfPath|sdkDir|sdkInfo\.installPath|"
+    r"homeDir)|"
+    r"[A-Za-z_][A-Za-z0-9_]*\.(?:fullPath|blacksmithDir|nibblerDir)"
+    r")\s*\)|"
+    r"\bText\(\s*(?:"
+    r"model\.(?:appDataDir|patronsDir|shelvesDir|castsDir|runnersDir|"
+    r"patronsConfPath|devFlagsConfPath|hotkeysConfPath|sdkDir|sdkInfo\.installPath)|"
+    r"[A-Za-z_][A-Za-z0-9_]*\.(?:fullPath|blacksmithDir|nibblerDir|path)"
+    r")\s*\)"
+)
 STATIC_INLINE_OR_LEAK_RE = re.compile(
     r"^[ \t]*static[ \t]+(?:inline[ \t]+)?[A-Za-z_]|"
     r"^[ \t]*struct[ \t]+bs_app_(?:installer|patrons)[ \t]*\{",
@@ -66,6 +88,8 @@ def verify_source_text(rel: str, text: str) -> list[str]:
         for ln_no, ln in enumerate(cleaned.splitlines(), 1):
             if SWIFT_UNSAFE_ZERO_IDX_RE.search(ln):
                 errs.append(f"{rel}:{ln_no}: unchecked '[0]' Swift subscript (use .first instead)")
+            if rel in SWIFT_UI_VIEW_FILES and SWIFT_RAW_UI_PATH_RE.search(ln):
+                errs.append(f"{rel}:{ln_no}: raw unredacted filesystem path in UI view (wrap with model.displayPath(...))")
     if rel.startswith("include/") and rel.endswith(".h"):
         if STATIC_INLINE_OR_LEAK_RE.search(text):
             errs.append(f"{rel}: static inline or opaque struct body leaked in public header")
@@ -183,6 +207,12 @@ def run_self_test():
         sys.exit("[FAIL] audit_app self-test: missed unchecked Swift [0] subscript")
     if verify_source_text("src/view.swift", "let x = model.nibbles.first?.fullPath ?? \"\"\n"):
         sys.exit("[FAIL] audit_app self-test: false positive on safe .first access")
+    if not verify_source_text("src/bs_app_tabs_core.swift", 'Text("Config: \\(model.patronsConfPath)")\n'):
+        sys.exit("[FAIL] audit_app self-test: missed raw unredacted path interpolation in SwiftUI view")
+    if not verify_source_text("src/bs_app_tabs_tools.swift", "Text(game.blacksmithDir)\n"):
+        sys.exit("[FAIL] audit_app self-test: missed raw unredacted Text(path) in SwiftUI view")
+    if verify_source_text("src/bs_app_tabs_tools.swift", "Text(model.displayPath(game.blacksmithDir))\n"):
+        sys.exit("[FAIL] audit_app self-test: false positive on displayPath()-wrapped SwiftUI view")
     exp_v = {"BS_APP_PLIST_SHORT_VER": "0.1.5", "BS_APP_PLIST_BUILD_VER": "0", "BS_APP_VER_STRING": "0.1.5.0"}
     if not verify_plist_version({"CFBundleShortVersionString": "0.2.0", "CFBundleVersion": "1"}, exp_v):
         sys.exit("[FAIL] audit_app self-test: missed Info.plist version drift")

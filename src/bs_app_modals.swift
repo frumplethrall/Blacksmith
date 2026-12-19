@@ -262,7 +262,7 @@ private struct BSScaffoldModal: View {
         VStack(spacing: 0) {
             modalHeader(title: "Out-of-Tree Patron C23 Starter Template") { model.activeModal = .none }
             VStack(alignment: .leading, spacing: 10) {
-                Text("Minimal Pure-C23 Patron entry point compiled strictly against \(model.sdkInfo.installPath) with sealed Mach-O symbol visibility (_bs_forge_plugin_get_abi_v1 only).")
+                Text("Minimal Pure-C23 Patron entry point compiled strictly against \(model.displayPath(model.sdkInfo.installPath.isEmpty ? model.sdkDir : model.sdkInfo.installPath)) with sealed Mach-O symbol visibility (_bs_forge_plugin_get_abi_v1 only).")
                     .font(.system(size: 12.5))
                     .foregroundStyle(BSTheme.textSecondary)
                 ScrollView {
