@@ -195,7 +195,35 @@ def validate_source_manifest(data: object, require_sha: bool = True) -> list[str
     return errs
 
 
+def resolve_config_dirs(app_data: Path) -> dict[str, Path]:
+    specs = (
+        ("forge", "forge_dir", ("BLACKSMITH_FORGE_DIR", "BLACKSMITH_RUNTIME_DIR"), "Runtime"),
+        ("sdk", "sdk_dir", ("BLACKSMITH_SDK_DIR",), "SDK"),
+        ("patrons", "patrons_dir", ("BLACKSMITH_PATRONS_DIR",), "Patrons"),
+        ("shelves", "shelves_dir", ("BLACKSMITH_SHELVES_DIR",), "Shelves"),
+        ("casts", "casts_dir", ("BLACKSMITH_CASTS_DIR",), "Casts"),
+        ("cache", "cache_dir", ("BLACKSMITH_CACHE_DIR",), "Cache"),
+    )
+    kv = parse_kv_conf(app_data / "Config" / "blacksmith.conf")
+    def_root = (Path.home() / "Library" / "Application Support" / "Blacksmith").resolve()
+    env_root = os.environ.get("BLACKSMITH_DIR") or os.environ.get("BLACKSMITH_APP_DATA_DIR") or ""
+    use_env = (app_data.expanduser().resolve() == def_root) or (
+        bool(env_root) and Path(env_root).expanduser().resolve() == app_data.expanduser().resolve()
+    )
+    out: dict[str, Path] = {}
+    for key, conf_k, env_ks, sub in specs:
+        val = kv.get(conf_k, "")
+        if use_env:
+            for ek in env_ks:
+                if os.environ.get(ek):
+                    val = os.environ[ek]
+                    break
+        out[key] = Path(val).expanduser() if val else (app_data / sub)
+    return out
+
+
 def detect_local_state(app_data: Path) -> dict:
+    dirs = resolve_config_dirs(app_data)
     state: dict = {
         "core_ver": "",
         "sdk_ver": "",
@@ -204,8 +232,8 @@ def detect_local_state(app_data: Path) -> dict:
         "casts": {},
     }
 
-    # Core Runtime in <app_data>/Runtime
-    rt_dir = app_data / "Runtime"
+    # Core Runtime in Universal Config Forge dir
+    rt_dir = dirs["forge"]
     rt_ver_file = rt_dir / "VERSION"
     if (rt_dir / "bin" / "blacksmith.bsmith").is_file() and (
         rt_dir / "bin" / "bs_shopkeep_runner"
@@ -215,8 +243,8 @@ def detect_local_state(app_data: Path) -> dict:
         else:
             state["core_ver"] = "0.4.0.0"
 
-    # Optional Dev SDK in <app_data>/SDK
-    sdk_cand = app_data / "SDK"
+    # Optional Dev SDK in Universal Config SDK dir
+    sdk_cand = dirs["sdk"]
     if (sdk_cand / "share" / "blacksmith-sdk.mk").is_file():
         vf = sdk_cand / "VERSION"
         if vf.is_file():
@@ -232,8 +260,8 @@ def detect_local_state(app_data: Path) -> dict:
                 if m:
                     state["sdk_ver"] = m.group(1)
 
-    # Patrons in <app_data>/Patrons/*.patron
-    pdir = app_data / "Patrons"
+    # Patrons in Universal Config Patrons dir
+    pdir = dirs["patrons"]
     if pdir.is_dir():
         for entry in sorted(pdir.iterdir()):
             if entry.is_dir() and entry.name.endswith(".patron"):
@@ -242,8 +270,8 @@ def detect_local_state(app_data: Path) -> dict:
                 ver = mc.get("version") or "0.0.0.0"
                 state["patrons"][stem] = ver
 
-    # Shelves in <app_data>/Shelves/*/shelf.conf
-    sdir = app_data / "Shelves"
+    # Shelves in Universal Config Shelves dir
+    sdir = dirs["shelves"]
     if sdir.is_dir():
         for entry in sorted(sdir.iterdir()):
             sc = entry / "shelf.conf"
@@ -252,8 +280,8 @@ def detect_local_state(app_data: Path) -> dict:
                 sid = kv.get("id") or entry.name
                 state["shelves"][sid] = kv.get("version") or "0.0.0.0"
 
-    # Casts in <app_data>/Casts/*.bsmith
-    cdir = app_data / "Casts"
+    # Casts in Universal Config Casts dir
+    cdir = dirs["casts"]
     if cdir.is_dir():
         for entry in sorted(cdir.iterdir()):
             if entry.is_file() and entry.name.endswith(".bsmith"):
@@ -621,8 +649,9 @@ def install_verified_asset(
     kind: str, item_id: str, ver: str, asset_file: Path, app_data: Path,
     asset_filename: str = "",
 ) -> str:
+    dirs = resolve_config_dirs(app_data)
     app_data.mkdir(parents=True, exist_ok=True)
-    cache_dir = app_data / "Cache" / "updates"
+    cache_dir = dirs["cache"] / "updates"
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="bs_stage_", dir=str(cache_dir)) as td:
@@ -639,8 +668,9 @@ def install_verified_asset(
                 run_checked(["codesign", "--verify", "--strict", str(bsmith)], f"codesign verify {bsmith.name}")
             if not (unpack / "VERSION").is_file():
                 (unpack / "VERSION").write_text(f"{ver}\n", encoding="utf-8")
-            atomic_replace_dir(unpack, app_data / "Runtime")
-            return f"Installed Blacksmith Core Runtime {ver} -> {app_data / 'Runtime'}"
+            dst_rt = dirs["forge"]
+            atomic_replace_dir(unpack, dst_rt)
+            return f"Installed Blacksmith Core Runtime {ver} -> {dst_rt}"
 
         if kind == "sdk":
             unpack = stage / "SDK"
@@ -652,7 +682,7 @@ def install_verified_asset(
                 raise RuntimeError("SDK archive missing share/blacksmith-sdk.mk or lib/blacksmith.bsmith")
             for bsmith in (unpack / "lib").glob("*.bsmith"):
                 run_checked(["codesign", "--verify", "--strict", str(bsmith)], f"codesign verify {bsmith.name}")
-            dst_sdk = app_data / "SDK"
+            dst_sdk = dirs["sdk"]
             pc = unpack / "lib" / "pkgconfig" / "blacksmith-sdk.pc"
             if pc.is_file():
                 txt = pc.read_text(encoding="utf-8", errors="replace")
@@ -675,7 +705,7 @@ def install_verified_asset(
             if not mc.get("stem") or not mc.get("version"):
                 raise RuntimeError("Unpacked .patron missing valid Contents/Resources/manifest.conf")
             run_checked(["codesign", "--verify", "--deep", "--strict", str(bundle)], f"codesign verify {bundle.name}")
-            patrons_dir = app_data / "Patrons"
+            patrons_dir = dirs["patrons"]
             patrons_dir.mkdir(parents=True, exist_ok=True)
             dst = patrons_dir / bundle.name
             atomic_replace_dir(bundle, dst)
@@ -693,7 +723,7 @@ def install_verified_asset(
             sid = kv.get("id") or sdir.name
             if item_id and sid != item_id:
                 raise RuntimeError(f"Shelf id mismatch: got {sid!r}, expected {item_id!r}")
-            shelves_dir = app_data / "Shelves"
+            shelves_dir = dirs["shelves"]
             shelves_dir.mkdir(parents=True, exist_ok=True)
             dst = shelves_dir / sid
             atomic_replace_dir(sdir, dst)
@@ -701,7 +731,7 @@ def install_verified_asset(
 
         if kind == "cast":
             run_checked(["codesign", "--verify", "--strict", str(asset_file)], f"codesign verify {asset_file.name}")
-            casts_dir = app_data / "Casts"
+            casts_dir = dirs["casts"]
             casts_dir.mkdir(parents=True, exist_ok=True)
             fname = resolve_cast_filename(item_id, asset_filename)
             tmp_dst = casts_dir / f".{fname}.new.{os.getpid()}"
@@ -790,7 +820,8 @@ def cmd_install(args: argparse.Namespace) -> int:
         print(f"ERR\tNo matching '{kind}' asset found in release manifest for {item_id}")
         return 1
 
-    cache_dir = app_data / "Cache" / "updates"
+    dirs = resolve_config_dirs(app_data)
+    cache_dir = dirs["cache"] / "updates"
     cache_dir.mkdir(parents=True, exist_ok=True)
     dl_file = cache_dir / f"dl_{os.getpid()}_{asset['filename']}"
     try:
