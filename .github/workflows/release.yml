@@ -1,0 +1,54 @@
+name: Build & Publish Blacksmith App Release
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - 'README.md'
+      - 'masterlist.json'
+      - '.github/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-26
+    steps:
+      - name: Checkout BlacksmithApp
+        uses: actions/checkout@v4
+
+      - name: Download Latest Blacksmith SDK
+        run: |
+          mkdir -p /tmp/bs-sdk
+          curl -fL "https://github.com/frumplethrall/Blacksmith.sdk/releases/latest/download/blacksmith-source.json" -o /tmp/sdk-source.json
+          SDK_URL="$(python3 -c 'import json; d=json.load(open("/tmp/sdk-source.json")); print(d["assets"][0]["url"])')"
+          SDK_SHA="$(python3 -c 'import json; d=json.load(open("/tmp/sdk-source.json")); print(d["assets"][0]["sha256"])')"
+          curl -fL "$SDK_URL" -o /tmp/blacksmith-sdk.tar.gz
+          echo "${SDK_SHA}  /tmp/blacksmith-sdk.tar.gz" | shasum -a 256 -c -
+          tar -xzf /tmp/blacksmith-sdk.tar.gz -C /tmp/bs-sdk
+
+      - name: Build, Audit & Package Thin DMG
+        run: |
+          make BLACKSMITH_SDK=/tmp/bs-sdk all audit dist-thin
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="$(python3 -c 'import json; print(json.load(open("build/release/blacksmith-source.json"))["version"])')"
+          TAG="v${VER}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" --clobber \
+              build/release/Blacksmith-thin-macOS-arm64.dmg \
+              build/release/Blacksmith-thin-macOS-arm64.dmg.sha256 \
+              build/release/blacksmith-source.json
+          else
+            gh release create "${TAG}" \
+              --title "Blacksmith ${TAG}" \
+              --generate-notes \
+              build/release/Blacksmith-thin-macOS-arm64.dmg \
+              build/release/Blacksmith-thin-macOS-arm64.dmg.sha256 \
+              build/release/blacksmith-source.json
+          fi

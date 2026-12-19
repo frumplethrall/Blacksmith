@@ -1,0 +1,106 @@
+diff -ruN a/dlls/ntdll/Makefile.in b/dlls/ntdll/Makefile.in
+--- a/dlls/ntdll/Makefile.in	2026-11-30 22:47:49
++++ b/dlls/ntdll/Makefile.in	2026-11-30 22:48:05
+@@ -51,6 +51,7 @@
+ 	unix/debug.c \
+ 	unix/env.c \
+ 	unix/file.c \
++	unix/guest_window.c \
+ 	unix/loader.c \
+ 	unix/loadorder.c \
+ 	unix/process.c \
+diff -ruN a/dlls/ntdll/unix/guest_window.c b/dlls/ntdll/unix/guest_window.c
+--- /dev/null
++++ b/dlls/ntdll/unix/guest_window.c	2026-11-30 22:47:56
+@@ -0,0 +1,44 @@
++/*
++ * Guest window (Blacksmith): without the Apple entitlement macOS keeps the low 4 GB to itself,
++ * so 32-bit guest memory lives in a 4 GB window at a fixed offset above it. This file owns where.
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include "config.h"
++
++#include <stdarg.h>
++
++#include "ntstatus.h"
++#define WIN32_NO_STATUS
++#include "windef.h"
++#include "winternl.h"
++#include "wine/server.h"
++#include "unix_private.h"
++
++#if defined(__APPLE__) && defined(__aarch64__)
++/* 512 GB: above macOS's reserved low memory, its shared region and its GPU range */
++static const ULONG_PTR window_base = 0x8000000000;
++#else
++static const ULONG_PTR window_base = 0;
++#endif
++static const ULONG_PTR window_size = 0x100000000;   /* 4 GB */
++static const ULONG_PTR usable_floor = 0x10000;       /* below 64K is never guest memory */
++static const ULONG_PTR usable_ceiling = 0xfffe0000;  /* the top 128K is never guest memory */
++
++/***********************************************************************
++ *           guest_window_bounds
++ *
++ * The window, and the part of it that may hold guest memory. FALSE when this build has no window.
++ */
++BOOL guest_window_bounds( void **start, void **end, void **usable_start, void **usable_end )
++{
++    if (!window_base) return FALSE;
++    *start = (void *)window_base;
++    *end = (void *)(window_base + window_size);
++    *usable_start = (void *)(window_base + usable_floor);
++    *usable_end = (void *)(window_base + usable_ceiling);
++    return TRUE;
++}
+diff -ruN a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+--- a/dlls/ntdll/unix/unix_private.h	2026-11-30 22:47:49
++++ b/dlls/ntdll/unix/unix_private.h	2026-11-30 22:48:05
+@@ -233,6 +233,7 @@
+ extern sigset_t server_block_set;
+ extern pthread_mutex_t fd_cache_mutex;
+ extern struct _KUSER_SHARED_DATA *user_shared_data;
++extern BOOL guest_window_bounds( void **start, void **end, void **usable_start, void **usable_end );
+ extern ULONG process_cookie;
+ 
+ extern void init_environment(void);
+diff -ruN a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+--- a/dlls/ntdll/unix/virtual.c	2026-11-30 22:47:49
++++ b/dlls/ntdll/unix/virtual.c	2026-11-30 22:58:06
+@@ -3476,6 +3476,24 @@
+ 
+ 
+ /***********************************************************************
++ *           reserve_guest_window
++ *
++ * Reserve the 32-bit guest window (unix/guest_window.c owns where it is). Its two ends stay reserved
++ * on the host but are never handed out, so they fault like the ends of a Windows address space.
++ */
++static void reserve_guest_window(void)
++{
++    void *start, *end, *usable_start, *usable_end;
++
++    if (!guest_window_bounds( &start, &end, &usable_start, &usable_end )) return;
++    reserve_area( start, end );
++    set_mem_area_state( start, (char *)usable_start - (char *)start, AREA_BLOCKED );
++    set_mem_area_state( usable_end, (char *)end - (char *)usable_end, AREA_BLOCKED );
++    TRACE( "guest window %p-%p, usable %p-%p\n", start, end, usable_start, usable_end );
++}
++
++
++/***********************************************************************
+  *           virtual_init
+  */
+ void virtual_init(void)
+@@ -3522,6 +3540,7 @@
+         reserve_area( low_range.start, low_range.end );
+         if (!is_win64) reserve_area( high_range.start, high_range.end );
+     }
++    reserve_guest_window();
+ 
+     if (high_range.start > host_addr_space_limit)
+         high_range.start = high_range.end = ROUND_ADDR( host_addr_space_limit, limit_4g - 1 );

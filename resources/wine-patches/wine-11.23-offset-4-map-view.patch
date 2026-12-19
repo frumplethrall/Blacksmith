@@ -1,0 +1,92 @@
+--- a/dlls/ntdll/unix/guest_window.c	2026-12-01 01:59:11
++++ b/dlls/ntdll/unix/guest_window.c	2026-12-01 01:59:11
+@@ -63,6 +63,32 @@
+ }
+ 
+ /***********************************************************************
++ *           guest_window_place
++ *
++ * Translate a map_view request's base and limits for the guest window: 32-bit
++ * addresses and ranges move into the window; 64-bit ranges start above it.
++ */
++void guest_window_place( void **base, ULONG_PTR *limit_low, ULONG_PTR *limit_high )
++{
++    if (!window_base) return;
++
++    if (*base && (ULONG_PTR)*base >= usable_floor && (ULONG_PTR)*base < usable_ceiling)
++        *base = guest_window_ptr( PtrToUlong( *base ));
++
++    if (*limit_high && *limit_high < window_size)
++    {
++        ULONG_PTR low = *limit_low < usable_floor ? usable_floor : *limit_low;
++
++        if (low < window_size) *limit_low = window_base | low;
++        *limit_high |= window_base;
++    }
++    else if (*limit_low >= window_size && *limit_low < window_base + window_size)
++    {
++        *limit_low = window_base + window_size;
++    }
++}
++
++/***********************************************************************
+  *           guest_window_active
+  *
+  * TRUE when this build uses the guest window, i.e. runs without the Apple entitlement. macOS kills
+--- a/dlls/ntdll/unix/unix_private.h	2026-12-01 01:59:11
++++ b/dlls/ntdll/unix/unix_private.h	2026-12-01 01:59:11
+@@ -235,6 +235,7 @@
+ extern struct _KUSER_SHARED_DATA *user_shared_data;
+ extern BOOL guest_window_bounds( void **start, void **end, void **usable_start, void **usable_end );
+ extern void *guest_window_ptr( ULONG guest );
++extern void guest_window_place( void **base, ULONG_PTR *limit_low, ULONG_PTR *limit_high );
+ extern BOOL guest_window_active(void);
+ extern void *guest_window_info_page(void);
+ extern void guest_window_x18_abi( BOOL enable );
+--- a/dlls/ntdll/unix/virtual.c	2026-12-01 01:59:11
++++ b/dlls/ntdll/unix/virtual.c	2026-12-01 01:59:11
+@@ -2098,6 +2098,7 @@
+     void *ptr;
+     int unix_prot = get_unix_prot( vprot );
+     NTSTATUS status;
++    BOOL wow_top_down;
+ 
+     if (!align_mask) align_mask = granularity_mask;
+     assert( align_mask >= granularity_mask );
+@@ -2127,6 +2128,9 @@
+         return STATUS_SUCCESS;
+     }
+ 
++    wow_top_down = top_down && limit_high == user_space_wow_limit;
++    guest_window_place( &base, &limit_low, &limit_high );
++
+     if (limit_high && limit_low >= limit_high) return STATUS_INVALID_PARAMETER;
+ 
+     if (use_kernel_writewatch && vprot & VPROT_WRITEWATCH)
+@@ -2152,7 +2156,7 @@
+ 
+         if (limit_low && (void *)limit_low > start) start = (void *)limit_low;
+         if (limit_high && (void *)limit_high < end) end = (char *)limit_high + 1;
+-        if (top_down && limit_high == user_space_wow_limit) end = (char *)end - top_down_wow_offset;
++        if (wow_top_down) end = (char *)end - top_down_wow_offset;
+ 
+         if ((ptr = alloc_reserved_area( start, end, host_size, top_down, unix_prot, align_mask )))
+         {
+@@ -3490,6 +3494,8 @@
+     reserve_area( start, end );
+     set_mem_area_state( start, (char *)usable_start - (char *)start, AREA_BLOCKED );
+     set_mem_area_state( usable_end, (char *)end - (char *)usable_end, AREA_BLOCKED );
++    low_range.start = usable_start;
++    low_range.end = end;
+     TRACE( "guest window %p-%p, usable %p-%p\n", start, end, usable_start, usable_end );
+ }
+ 
+@@ -3977,7 +3983,7 @@
+         break;
+     }
+     offset &= (ULONG_PTR)host_addr_space_limit >> 2;
+-    low_range.start = (char *)address_space_start + (offset & ~granularity_mask);
++    low_range.start = (char *)guest_window_ptr( PtrToUlong( address_space_start )) + (offset & ~granularity_mask);
+     low_range.end = max( low_range.start, low_range.end );
+ 
+     /* randomize high range */

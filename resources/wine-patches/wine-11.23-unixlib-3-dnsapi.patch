@@ -1,0 +1,64 @@
+diff --git a/dlls/dnsapi/libresolv.c b/dlls/dnsapi/libresolv.c
+index dd9b32d..0c4233c 100644
+--- a/dlls/dnsapi/libresolv.c
++++ b/dlls/dnsapi/libresolv.c
+@@ -55,6 +55,7 @@
+ #include "ws2ipdef.h"
+ 
+ #include "wine/debug.h"
++#include "wine/guest_window.h"
+ #include "dnsapi.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(dnsapi);
+@@ -388,8 +389,8 @@ static NTSTATUS wow64_resolv_get_searchlist( void *args )
+ 
+     struct get_searchlist_params params =
+     {
+-        ULongToPtr(params32->list),
+-        ULongToPtr(params32->len)
++        __wine_guest_ptr(params32->list),
++        __wine_guest_ptr(params32->len)
+     };
+ 
+     return resolv_get_searchlist( &params );
+@@ -407,8 +408,8 @@ static NTSTATUS wow64_resolv_get_serverlist( void *args )
+     struct get_serverlist_params params =
+     {
+         params32->family,
+-        ULongToPtr(params32->addrs),
+-        ULongToPtr(params32->len)
++        __wine_guest_ptr(params32->addrs),
++        __wine_guest_ptr(params32->len)
+     };
+ 
+     return resolv_get_serverlist( &params );
+@@ -427,11 +428,11 @@ static NTSTATUS wow64_resolv_query( void *args )
+ 
+     struct query_params params =
+     {
+-        ULongToPtr(params32->name),
++        __wine_guest_ptr(params32->name),
+         params32->type,
+         params32->options,
+-        ULongToPtr(params32->buf),
+-        ULongToPtr(params32->len)
++        __wine_guest_ptr(params32->buf),
++        __wine_guest_ptr(params32->len)
+     };
+ 
+     return resolv_query( &params );
+@@ -449,10 +450,10 @@ static NTSTATUS wow64_get_hostinfo( void *args )
+ 
+     struct get_hostinfo_params params =
+     {
+-        ULongToPtr(params32->name),
+-        ULongToPtr(params32->cname),
+-        ULongToPtr(params32->ip4),
+-        ULongToPtr(params32->ip6)
++        __wine_guest_ptr(params32->name),
++        __wine_guest_ptr(params32->cname),
++        __wine_guest_ptr(params32->ip4),
++        __wine_guest_ptr(params32->ip6)
+     };
+ 
+     return get_hostinfo( &params );

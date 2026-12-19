@@ -1,0 +1,41 @@
+diff -ruN a/dlls/ntdll/unix/guest_window.c b/dlls/ntdll/unix/guest_window.c
+--- a/dlls/ntdll/unix/guest_window.c	2026-11-30 23:18:15
++++ b/dlls/ntdll/unix/guest_window.c	2026-11-30 23:18:15
+@@ -52,3 +52,14 @@
+ {
+     return (void *)(window_base | guest);
+ }
++
++/***********************************************************************
++ *           guest_window_active
++ *
++ * TRUE when this build uses the guest window, i.e. runs without the Apple entitlement. macOS kills
++ * unentitled programs started in 4K page mode, so such a build keeps the host's 16K pages.
++ */
++BOOL guest_window_active(void)
++{
++    return window_base != 0;
++}
+diff -ruN a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+--- a/dlls/ntdll/unix/loader.c	2026-11-30 23:18:15
++++ b/dlls/ntdll/unix/loader.c	2026-11-30 23:18:15
+@@ -463,7 +463,7 @@
+     posix_spawnattr_t attr;
+     posix_spawnattr_init( &attr );
+     posix_spawnattr_setflags( &attr, POSIX_SPAWN_SETEXEC );
+-    posix_spawnattr_set_4k_page_size_np( &attr );
++    if (!guest_window_active()) posix_spawnattr_set_4k_page_size_np( &attr );
+     posix_spawn( NULL, argv[1], NULL, &attr, argv + 1, *_NSGetEnviron() );
+     posix_spawnattr_destroy( &attr );
+ #endif
+diff -ruN a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+--- a/dlls/ntdll/unix/unix_private.h	2026-11-30 23:18:15
++++ b/dlls/ntdll/unix/unix_private.h	2026-11-30 23:18:15
+@@ -235,6 +235,7 @@
+ extern struct _KUSER_SHARED_DATA *user_shared_data;
+ extern BOOL guest_window_bounds( void **start, void **end, void **usable_start, void **usable_end );
+ extern void *guest_window_ptr( ULONG guest );
++extern BOOL guest_window_active(void);
+ extern ULONG process_cookie;
+ 
+ extern void init_environment(void);

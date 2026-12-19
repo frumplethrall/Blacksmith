@@ -1,0 +1,149 @@
+diff -ruN a/dlls/kernel32/process.c b/dlls/kernel32/process.c
+--- a/dlls/kernel32/process.c	2026-12-01 00:45:52
++++ b/dlls/kernel32/process.c	2026-12-01 00:46:03
+@@ -36,10 +36,11 @@
+ #include "ddk/wdm.h"
+ #include "wine/asm.h"
+ #include "wine/debug.h"
++#include "wine/guest_window.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(process);
+ 
+-static const struct _KUSER_SHARED_DATA *user_shared_data = (struct _KUSER_SHARED_DATA *)0x7ffe0000;
++static const struct _KUSER_SHARED_DATA *user_shared_data = (struct _KUSER_SHARED_DATA *)WINE_USER_SHARED_DATA;
+ 
+ typedef struct
+ {
+diff -ruN a/dlls/kernel32/sync.c b/dlls/kernel32/sync.c
+--- a/dlls/kernel32/sync.c	2026-12-01 00:45:52
++++ b/dlls/kernel32/sync.c	2026-12-01 00:46:03
+@@ -39,10 +39,11 @@
+ #include "kernel_private.h"
+ 
+ #include "wine/debug.h"
++#include "wine/guest_window.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(sync);
+ 
+-static const struct _KUSER_SHARED_DATA *user_shared_data = (struct _KUSER_SHARED_DATA *)0x7ffe0000;
++static const struct _KUSER_SHARED_DATA *user_shared_data = (struct _KUSER_SHARED_DATA *)WINE_USER_SHARED_DATA;
+ 
+ 
+ static void get_create_object_attributes( OBJECT_ATTRIBUTES *attr, UNICODE_STRING *nameW,
+diff -ruN a/dlls/kernelbase/memory.c b/dlls/kernelbase/memory.c
+--- a/dlls/kernelbase/memory.c	2026-12-01 00:45:52
++++ b/dlls/kernelbase/memory.c	2026-12-01 00:46:03
+@@ -35,12 +35,13 @@
+ #include "kernelbase.h"
+ #include "wine/exception.h"
+ #include "wine/debug.h"
++#include "wine/guest_window.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(heap);
+ WINE_DECLARE_DEBUG_CHANNEL(virtual);
+ WINE_DECLARE_DEBUG_CHANNEL(globalmem);
+ 
+-static const struct _KUSER_SHARED_DATA *user_shared_data = (struct _KUSER_SHARED_DATA *)0x7ffe0000;
++static const struct _KUSER_SHARED_DATA *user_shared_data = (struct _KUSER_SHARED_DATA *)WINE_USER_SHARED_DATA;
+ 
+ static CRITICAL_SECTION memstatus_section;
+ static CRITICAL_SECTION_DEBUG critsect_debug =
+diff -ruN a/dlls/kernelbase/sync.c b/dlls/kernelbase/sync.c
+--- a/dlls/kernelbase/sync.c	2026-12-01 00:45:52
++++ b/dlls/kernelbase/sync.c	2026-12-01 00:46:03
+@@ -36,10 +36,11 @@
+ #include "wine/asm.h"
+ #include "wine/exception.h"
+ #include "wine/debug.h"
++#include "wine/guest_window.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(sync);
+ 
+-static const struct _KUSER_SHARED_DATA *user_shared_data = (struct _KUSER_SHARED_DATA *)0x7ffe0000;
++static const struct _KUSER_SHARED_DATA *user_shared_data = (struct _KUSER_SHARED_DATA *)WINE_USER_SHARED_DATA;
+ 
+ /* check if current version is NT or Win95 */
+ static inline BOOL is_version_nt(void)
+diff -ruN a/dlls/ntdll/thread.c b/dlls/ntdll/thread.c
+--- a/dlls/ntdll/thread.c	2026-12-01 00:45:52
++++ b/dlls/ntdll/thread.c	2026-12-01 00:46:03
+@@ -29,13 +29,14 @@
+ #include "ntdll_misc.h"
+ #include "ddk/wdm.h"
+ #include "wine/exception.h"
++#include "wine/guest_window.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(thread);
+ WINE_DECLARE_DEBUG_CHANNEL(relay);
+ WINE_DECLARE_DEBUG_CHANNEL(pid);
+ WINE_DECLARE_DEBUG_CHANNEL(timestamp);
+ 
+-struct _KUSER_SHARED_DATA *user_shared_data = (void *)0x7ffe0000;
++struct _KUSER_SHARED_DATA *user_shared_data = (void *)WINE_USER_SHARED_DATA;
+ 
+ struct debug_info
+ {
+diff -ruN a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+--- a/dlls/ntdll/unix/virtual.c	2026-12-01 00:45:52
++++ b/dlls/ntdll/unix/virtual.c	2026-12-01 00:46:03
+@@ -90,6 +90,7 @@
+ #include "wine/rbtree.h"
+ #include "unix_private.h"
+ #include "wine/debug.h"
++#include "wine/guest_window.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(virtual);
+ WINE_DECLARE_DEBUG_CHANNEL(module);
+@@ -191,7 +192,7 @@
+ static struct file_view *arm64ec_view;
+ 
+ ULONG_PTR user_space_wow_limit = 0;
+-struct _KUSER_SHARED_DATA *user_shared_data = (void *)0x7ffe0000;
++struct _KUSER_SHARED_DATA *user_shared_data = (void *)WINE_USER_SHARED_DATA;
+ 
+ /* TEB allocation blocks */
+ static void *teb_block;
+@@ -3541,7 +3542,6 @@
+         if (!is_win64) reserve_area( high_range.start, high_range.end );
+     }
+     reserve_guest_window();
+-    user_shared_data = guest_window_ptr( PtrToUlong( user_shared_data ) );
+ 
+     if (high_range.start > host_addr_space_limit)
+         high_range.start = high_range.end = ROUND_ADDR( host_addr_space_limit, limit_4g - 1 );
+diff -ruN a/dlls/win32u/message.c b/dlls/win32u/message.c
+--- a/dlls/win32u/message.c	2026-12-01 00:45:52
++++ b/dlls/win32u/message.c	2026-12-01 00:46:03
+@@ -36,6 +36,7 @@
+ #include "dde.h"
+ #include "immdev.h"
+ #include "wine/debug.h"
++#include "wine/guest_window.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(msg);
+ WINE_DECLARE_DEBUG_CHANNEL(key);
+@@ -45,7 +46,7 @@
+ #define QS_HARDWARE     0x40000000
+ #define QS_INTERNAL     (QS_DRIVER | QS_HARDWARE)
+ 
+-static const struct _KUSER_SHARED_DATA *user_shared_data = (struct _KUSER_SHARED_DATA *)0x7ffe0000;
++static const struct _KUSER_SHARED_DATA *user_shared_data = (struct _KUSER_SHARED_DATA *)WINE_USER_SHARED_DATA;
+ 
+ static LONG atomic_load_long( const volatile LONG *ptr )
+ {
+diff -ruN a/include/wine/guest_window.h b/include/wine/guest_window.h
+--- a/include/wine/guest_window.h	2026-12-01 00:45:52
++++ b/include/wine/guest_window.h	2026-12-01 00:46:03
+@@ -9,4 +9,12 @@
+ #define WINE_GUEST_WINDOW_BASE      0x8000000000  /* 512 GB */
+ #define WINE_GUEST_WINDOW_INFO_PAGE 0x8100000000  /* the read-only info page, just above the 4 GB window */
+ 
++/* Windows' shared user data page. 32-bit guest code keeps the Windows address (the emulator adds the window
++ * base); all other code (ARM64 Windows-side and native) reads the copy inside the window. */
++#ifdef __i386__
++#define WINE_USER_SHARED_DATA 0x7ffe0000
++#else
++#define WINE_USER_SHARED_DATA (WINE_GUEST_WINDOW_BASE + 0x7ffe0000)
++#endif
++
+ #endif /* __WINE_WINE_GUEST_WINDOW_H */

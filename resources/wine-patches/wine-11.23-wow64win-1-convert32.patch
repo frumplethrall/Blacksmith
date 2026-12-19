@@ -1,0 +1,194 @@
+diff --git a/dlls/wow64win/Makefile.in b/dlls/wow64win/Makefile.in
+index 3352006..4fc3b86 100644
+--- a/dlls/wow64win/Makefile.in
++++ b/dlls/wow64win/Makefile.in
+@@ -5,6 +5,7 @@ ENABLE_ARCHS = aarch64 x86_64
+ EXTRADLLFLAGS = -nodefaultlibs
+ 
+ SOURCES = \
++	convert32.c \
+ 	gdi.c \
+ 	syscall.c \
+ 	user.c
+diff --git a/dlls/wow64win/wow64win_private.h b/dlls/wow64win/wow64win_private.h
+index 956e386..6d59a1c 100644
+--- a/dlls/wow64win/wow64win_private.h
++++ b/dlls/wow64win/wow64win_private.h
+@@ -23,6 +23,7 @@
+ 
+ #include "../win32u/win32syscalls.h"
+ #include "ntuser.h"
++#include "wine/guest_window.h"
+ 
+ #define SYSCALL_ENTRY(id,name,_args) extern NTSTATUS WINAPI wow64_ ## name( UINT *args );
+ ALL_SYSCALLS32
+@@ -49,14 +50,9 @@ typedef struct
+ 
+ static inline ULONG get_ulong( UINT **args ) { return *(*args)++; }
+ static inline HANDLE get_handle( UINT **args ) { return LongToHandle( *(*args)++ ); }
+-static inline void *get_ptr( UINT **args ) { return ULongToPtr( *(*args)++ ); }
++extern void *get_ptr( UINT **args );
+ 
+-static inline void **addr_32to64( void **addr, ULONG *addr32 )
+-{
+-    if (!addr32) return NULL;
+-    *addr = ULongToPtr( *addr32 );
+-    return addr;
+-}
++extern void **addr_32to64( void **addr, ULONG *addr32 );
+ 
+ static inline SIZE_T *size_32to64( SIZE_T *size, ULONG *size32 )
+ {
+@@ -75,55 +71,9 @@ static inline void put_size( ULONG *size32, SIZE_T size )
+     if (size32) *size32 = min( size, MAXDWORD );
+ }
+ 
+-static inline UNICODE_STRING *unicode_str_32to64( UNICODE_STRING *str, const UNICODE_STRING32 *str32 )
+-{
+-    if (!str32) return NULL;
+-    str->Length = str32->Length;
+-    str->MaximumLength = str32->MaximumLength;
+-    str->Buffer = ULongToPtr( str32->Buffer );
+-    return str;
+-}
+-
+-static inline SECURITY_DESCRIPTOR *secdesc_32to64( SECURITY_DESCRIPTOR *out, const SECURITY_DESCRIPTOR *in )
+-{
+-    /* relative descr has the same layout for 32 and 64 */
+-    const SECURITY_DESCRIPTOR_RELATIVE *sd = (const SECURITY_DESCRIPTOR_RELATIVE *)in;
+-
+-    if (!in) return NULL;
+-    out->Revision = sd->Revision;
+-    out->Sbz1     = sd->Sbz1;
+-    out->Control  = sd->Control & ~SE_SELF_RELATIVE;
+-    if (sd->Control & SE_SELF_RELATIVE)
+-    {
+-        if (sd->Owner) out->Owner = (PSID)((BYTE *)sd + sd->Owner);
+-        if (sd->Group) out->Group = (PSID)((BYTE *)sd + sd->Group);
+-        if ((sd->Control & SE_SACL_PRESENT) && sd->Sacl) out->Sacl = (PSID)((BYTE *)sd + sd->Sacl);
+-        if ((sd->Control & SE_DACL_PRESENT) && sd->Dacl) out->Dacl = (PSID)((BYTE *)sd + sd->Dacl);
+-    }
+-    else
+-    {
+-        out->Owner = ULongToPtr( sd->Owner );
+-        out->Group = ULongToPtr( sd->Group );
+-        if (sd->Control & SE_SACL_PRESENT) out->Sacl = ULongToPtr( sd->Sacl );
+-        if (sd->Control & SE_DACL_PRESENT) out->Dacl = ULongToPtr( sd->Dacl );
+-    }
+-    return out;
+-}
+-
+-static inline OBJECT_ATTRIBUTES *objattr_32to64( struct object_attr64 *out, const OBJECT_ATTRIBUTES32 *in )
+-{
+-    memset( out, 0, sizeof(*out) );
+-    if (!in) return NULL;
+-    if (in->Length != sizeof(*in)) return &out->attr;
+-
+-    out->attr.Length = sizeof(out->attr);
+-    out->attr.RootDirectory = LongToHandle( in->RootDirectory );
+-    out->attr.Attributes = in->Attributes;
+-    out->attr.ObjectName = unicode_str_32to64( &out->str, ULongToPtr( in->ObjectName ));
+-    out->attr.SecurityQualityOfService = ULongToPtr( in->SecurityQualityOfService );
+-    out->attr.SecurityDescriptor = secdesc_32to64( &out->sd, ULongToPtr( in->SecurityDescriptor ));
+-    return &out->attr;
+-}
++extern UNICODE_STRING *unicode_str_32to64( UNICODE_STRING *str, const UNICODE_STRING32 *str32 );
++extern SECURITY_DESCRIPTOR *secdesc_32to64( SECURITY_DESCRIPTOR *out, const SECURITY_DESCRIPTOR *in );
++extern OBJECT_ATTRIBUTES *objattr_32to64( struct object_attr64 *out, const OBJECT_ATTRIBUTES32 *in );
+ 
+ static inline void set_last_error32( DWORD err )
+ {
+--- /dev/null	2026-12-01 14:02:51
++++ b/dlls/wow64win/convert32.c	2026-12-01 14:02:20
+@@ -0,0 +1,79 @@
++/*
++ * Out-of-line 32-bit guest pointer converters for WoW64 Win32k (Blacksmith)
++ *
++ * Moves wow64win's shared 32-bit pointer/struct unpackers out of line and
++ * delegates guest-address translation directly to ntdll's Guest_Window API
++ * (__wine_guest_ptr from wine/guest_window.h).
++ */
++
++#include <stdarg.h>
++
++#include "ntstatus.h"
++#define WIN32_NO_STATUS
++#include "windef.h"
++#include "winbase.h"
++#include "winnt.h"
++#include "winternl.h"
++#include "wow64win_private.h"
++
++void *get_ptr( UINT **args )
++{
++    return __wine_guest_ptr( *(*args)++ );
++}
++
++void **addr_32to64( void **addr, ULONG *addr32 )
++{
++    if (!addr32) return NULL;
++    *addr = __wine_guest_ptr( *addr32 );
++    return addr;
++}
++
++UNICODE_STRING *unicode_str_32to64( UNICODE_STRING *str, const UNICODE_STRING32 *str32 )
++{
++    if (!str32) return NULL;
++    str->Length = str32->Length;
++    str->MaximumLength = str32->MaximumLength;
++    str->Buffer = __wine_guest_ptr( str32->Buffer );
++    return str;
++}
++
++SECURITY_DESCRIPTOR *secdesc_32to64( SECURITY_DESCRIPTOR *out, const SECURITY_DESCRIPTOR *in )
++{
++    /* relative descr has the same layout for 32 and 64 */
++    const SECURITY_DESCRIPTOR_RELATIVE *sd = (const SECURITY_DESCRIPTOR_RELATIVE *)in;
++
++    if (!in) return NULL;
++    out->Revision = sd->Revision;
++    out->Sbz1     = sd->Sbz1;
++    out->Control  = sd->Control & ~SE_SELF_RELATIVE;
++    if (sd->Control & SE_SELF_RELATIVE)
++    {
++        out->Owner = sd->Owner ? (PSID)((BYTE *)sd + sd->Owner) : NULL;
++        out->Group = sd->Group ? (PSID)((BYTE *)sd + sd->Group) : NULL;
++        out->Sacl = ((sd->Control & SE_SACL_PRESENT) && sd->Sacl) ? (PSID)((BYTE *)sd + sd->Sacl) : NULL;
++        out->Dacl = ((sd->Control & SE_DACL_PRESENT) && sd->Dacl) ? (PSID)((BYTE *)sd + sd->Dacl) : NULL;
++    }
++    else
++    {
++        out->Owner = __wine_guest_ptr( sd->Owner );
++        out->Group = __wine_guest_ptr( sd->Group );
++        out->Sacl = (sd->Control & SE_SACL_PRESENT) ? __wine_guest_ptr( sd->Sacl ) : NULL;
++        out->Dacl = (sd->Control & SE_DACL_PRESENT) ? __wine_guest_ptr( sd->Dacl ) : NULL;
++    }
++    return out;
++}
++
++OBJECT_ATTRIBUTES *objattr_32to64( struct object_attr64 *out, const OBJECT_ATTRIBUTES32 *in )
++{
++    memset( out, 0, sizeof(*out) );
++    if (!in) return NULL;
++    if (in->Length != sizeof(*in)) return &out->attr;
++
++    out->attr.Length = sizeof(out->attr);
++    out->attr.RootDirectory = LongToHandle( in->RootDirectory );
++    out->attr.Attributes = in->Attributes;
++    out->attr.ObjectName = unicode_str_32to64( &out->str, __wine_guest_ptr( in->ObjectName ));
++    out->attr.SecurityQualityOfService = __wine_guest_ptr( in->SecurityQualityOfService );
++    out->attr.SecurityDescriptor = secdesc_32to64( &out->sd, __wine_guest_ptr( in->SecurityDescriptor ));
++    return &out->attr;
++}
+--- a/include/wine/guest_window.h
++++ b/include/wine/guest_window.h
+@@ -22,4 +22,9 @@
+ #define WINE_USER_SHARED_DATA (WINE_GUEST_WINDOW_BASE + 0x7ffe0000)
+ #endif
+ 
++#if defined(__WINE_PE_BUILD) && defined(NTSYSAPI)
++NTSYSAPI void * WINAPI __wine_guest_ptr( ULONG guest );
++NTSYSAPI BOOLEAN WINAPI __wine_guest_addr( const void *native, ULONG *guest );
++#endif
++
+ #endif /* __WINE_WINE_GUEST_WINDOW_H */

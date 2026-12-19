@@ -1,0 +1,647 @@
+/*
+ * BlacksmithApp/src/bs_app_updates_ui.swift
+ * Masterlist & GitHub Release Update Model Extension + Enterprise SwiftUI Views:
+ *   - Non-blocking first-launch & manual Refresh checks via pure-C23 `bs_app_updates_check`
+ *   - Per-tab yellow `!` alert badges (`BSYellowAlertBadge`)
+ *   - 1-click Install / Update for Core Runtime (App Support), Dev SDK, Patrons,
+ *     Shelves, Casts, and App release DMG link
+ *   - Custom GitHub repository validator checking `blacksmith-source.json`
+ *
+ * ZERO mutable globals, ZERO raw libc memory, ZERO unchecked Swift `[0]` subscripts.
+ */
+import AppKit
+import BsAppC
+import SwiftUI
+
+internal struct BSUpdateItem: Identifiable, Hashable {
+    let kindRaw: UInt32
+    let id: String
+    let name: String
+    let category: String
+    let repo: String
+    let description: String
+    let installedVer: String
+    let remoteVer: String
+    let minSdkVer: String
+    let assetUrl: String
+    let abiGen: UInt32
+    let installed: Bool
+    let updateAvailable: Bool
+    let compatible: Bool
+    let recommended: Bool
+
+    var uniqueKey: String { "\(kindRaw):\(id)" }
+    var kind: bs_app_update_kind_t { bs_app_update_kind_t(rawValue: kindRaw) }
+}
+
+internal extension BSAppModel {
+
+    var totalUpdatesAvailable: Int {
+        updateItems.filter(\.updateAvailable).count
+    }
+
+    var coreRuntimeUpdateItem: BSUpdateItem? {
+        updateItems.first(where: { $0.kind == BS_APP_UPD_CORE })
+    }
+
+    var appUpdateItem: BSUpdateItem? {
+        updateItems.first(where: { $0.kind == BS_APP_UPD_APP })
+    }
+
+    var sdkUpdateItem: BSUpdateItem? {
+        updateItems.first(where: { $0.kind == BS_APP_UPD_SDK })
+    }
+
+    var masterlistPatrons: [BSUpdateItem] {
+        updateItems.filter { $0.kind == BS_APP_UPD_PATRON }
+    }
+
+    var masterlistShelves: [BSUpdateItem] {
+        updateItems.filter { $0.kind == BS_APP_UPD_SHELF }
+    }
+
+    var masterlistCasts: [BSUpdateItem] {
+        updateItems.filter { $0.kind == BS_APP_UPD_CAST }
+    }
+
+    func updateInfoForPatron(_ stem: String) -> BSUpdateItem? {
+        updateItems.first(where: { $0.kind == BS_APP_UPD_PATRON && $0.id == stem })
+    }
+
+    func tabHasAlert(_ tab: BSAppTab) -> Bool {
+        switch tab {
+        case .overview:
+            return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_OVERVIEW)) != 0 || !gameplayPrereqsMet
+        case .boot:
+            return !conflicts.isEmpty
+        case .catalog:
+            return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_PATRONS)) != 0
+        case .runtimes:
+            return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_RUNTIMES)) != 0
+                || !installerState.bundledRuntimeReady
+                || !wineStatus.bridgeSynced
+        case .shelves:
+            return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_SHELVES)) != 0
+        case .stores:
+            return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_STORES)) != 0
+                || !steamReady
+                || !installerState.notprotonSteamHooked
+        case .logs:
+            return false
+        case .developer:
+            return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_DEVELOPER)) != 0
+        }
+    }
+
+    func resolvedRuntimeBinPath() -> String {
+        if let buf = appAllocZeroed(CChar.self, count: 768) {
+            defer { bs_mem_host_free(nil, buf) }
+            let rc = appDataDir.withCString { adPtr in
+                selfAppPath.withCString { appPtr in
+                    bs_app_layers_resolve_runtime_dir(adPtr, appPtr, buf, 768)
+                }
+            }
+            if rc == BS_APP_OK.rawValue {
+                let root = String(cString: buf)
+                if !root.isEmpty { return "\(root)/bin" }
+            }
+        }
+        return "\(selfAppPath)/Contents/Resources/runtime/bin"
+    }
+
+    nonisolated private static func decodeUpdateItem(_ raw: UnsafeRawPointer) -> BSUpdateItem {
+        let p = raw.assumingMemoryBound(to: bs_app_update_item_t.self).pointee
+        let idOff   = MemoryLayout<bs_app_update_item_t>.offset(of: \.id) ?? 0
+        let nameOff = MemoryLayout<bs_app_update_item_t>.offset(of: \.name) ?? 0
+        let catOff  = MemoryLayout<bs_app_update_item_t>.offset(of: \.category) ?? 0
+        let repoOff = MemoryLayout<bs_app_update_item_t>.offset(of: \.repo) ?? 0
+        let descOff = MemoryLayout<bs_app_update_item_t>.offset(of: \.description) ?? 0
+        let instOff = MemoryLayout<bs_app_update_item_t>.offset(of: \.installed_ver) ?? 0
+        let remOff  = MemoryLayout<bs_app_update_item_t>.offset(of: \.remote_ver) ?? 0
+        let sdkOff  = MemoryLayout<bs_app_update_item_t>.offset(of: \.min_sdk_ver) ?? 0
+        let urlOff  = MemoryLayout<bs_app_update_item_t>.offset(of: \.asset_url) ?? 0
+        return BSUpdateItem(
+            kindRaw: p.kind.rawValue,
+            id: appReadBoundedCString(raw, offset: idOff, maxLen: 64),
+            name: appReadBoundedCString(raw, offset: nameOff, maxLen: 128),
+            category: appReadBoundedCString(raw, offset: catOff, maxLen: 64),
+            repo: appReadBoundedCString(raw, offset: repoOff, maxLen: 128),
+            description: appReadBoundedCString(raw, offset: descOff, maxLen: 256),
+            installedVer: appReadBoundedCString(raw, offset: instOff, maxLen: 32),
+            remoteVer: appReadBoundedCString(raw, offset: remOff, maxLen: 32),
+            minSdkVer: appReadBoundedCString(raw, offset: sdkOff, maxLen: 32),
+            assetUrl: appReadBoundedCString(raw, offset: urlOff, maxLen: 512),
+            abiGen: p.abi_gen,
+            installed: p.installed != 0,
+            updateAvailable: p.update_available != 0,
+            compatible: p.compatible != 0,
+            recommended: p.recommended != 0
+        )
+    }
+
+    func checkUpdatesAsync(silent: Bool = false) {
+        if updatesChecking { return }
+        updatesChecking = true
+        if !silent { updatesError = "" }
+        let ad = appDataDir
+        let sa = selfAppPath
+        let av = appVersion
+        opGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var parsed: [BSUpdateItem] = []
+            var alerts: UInt32 = 0
+            var checkedAt = ""
+            var errMsg = ""
+            var ok = false
+
+            if let rep = appAllocZeroed(bs_app_update_report_t.self) {
+                defer { bs_mem_host_free(nil, rep) }
+                let rc = ad.withCString { adPtr in
+                    sa.withCString { saPtr in
+                        av.withCString { avPtr in
+                            bs_app_updates_check(adPtr, saPtr, avPtr, 0, rep)
+                        }
+                    }
+                }
+                let rawRep = UnsafeRawPointer(rep)
+                let tsOff  = MemoryLayout<bs_app_update_report_t>.offset(of: \.checked_at) ?? 0
+                let errOff = MemoryLayout<bs_app_update_report_t>.offset(of: \.error_msg) ?? 0
+                let itOff  = MemoryLayout<bs_app_update_report_t>.offset(of: \.items) ?? 0
+                checkedAt = appReadBoundedCString(rawRep, offset: tsOff, maxLen: 32)
+                errMsg    = appReadBoundedCString(rawRep, offset: errOff, maxLen: 256)
+                alerts    = rep.pointee.tab_alerts
+                ok        = (rc == 0 && rep.pointee.checked_ok != 0)
+                let cnt   = Int(min(rep.pointee.count, UInt32(BS_APP_UPDATES_MAX_ITEMS)))
+                let stride = MemoryLayout<bs_app_update_item_t>.stride
+                for i in 0..<cnt {
+                    parsed.append(Self.decodeUpdateItem(rawRep.advanced(by: itOff + i * stride)))
+                }
+            } else {
+                errMsg = "Out of memory allocating update report"
+            }
+
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                defer { self.opGroup.leave() }
+                if self.terminating { return }
+                self.updatesChecking = false
+                if !parsed.isEmpty {
+                    self.updateItems = parsed
+                }
+                self.updateTabAlerts = alerts
+                if !checkedAt.isEmpty { self.updatesCheckedAt = checkedAt }
+                self.updatesError = errMsg
+                if !silent {
+                    let n = self.totalUpdatesAvailable
+                    if ok {
+                        self.showToast(
+                            n > 0 ? "Found \(n) available update(s) from GitHub Releases" : "All installed Blacksmith components are up to date",
+                            canUndo: false
+                        )
+                    } else if !errMsg.isEmpty {
+                        self.showToast(errMsg, canUndo: false)
+                    }
+                }
+            }
+        }
+    }
+
+    func installUpdateItem(_ item: BSUpdateItem, repoOverride: String? = nil) {
+        if item.kind == BS_APP_UPD_APP {
+            let urlStr = item.assetUrl.isEmpty
+                ? "https://github.com/\(item.repo)/releases/latest"
+                : item.assetUrl
+            if let url = URL(string: urlStr) { NSWorkspace.shared.open(url) }
+            return
+        }
+        if !activeInstallKey.isEmpty { return }
+        activeInstallKey = item.uniqueKey
+        let ad = appDataDir
+        let sa = selfAppPath
+        let kind = item.kind
+        let itemId = item.id
+        let repoArg = repoOverride ?? ""
+        opGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var ok = false
+            var msg = ""
+            if let buf = appAllocZeroed(CChar.self, count: 512) {
+                defer { bs_mem_host_free(nil, buf) }
+                let rc: Int32 = ad.withCString { adPtr in
+                    sa.withCString { saPtr in
+                        itemId.withCString { idPtr in
+                            if repoArg.isEmpty {
+                                return bs_app_updates_install(adPtr, saPtr, kind, idPtr, nil, nil, buf, 512)
+                            }
+                            return repoArg.withCString { rPtr in
+                                bs_app_updates_install(adPtr, saPtr, kind, idPtr, rPtr, nil, buf, 512)
+                            }
+                        }
+                    }
+                }
+                ok = (rc == 0)
+                msg = String(cString: buf)
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                defer { self.opGroup.leave() }
+                if self.terminating { return }
+                self.activeInstallKey = ""
+                if ok {
+                    self.refreshAllSync()
+                    if kind == BS_APP_UPD_SDK {
+                        self.probeSdkAsync()
+                    }
+                    self.showToast(msg.isEmpty ? "Installed \(item.name)" : msg, canUndo: false)
+                    self.checkUpdatesAsync(silent: true)
+                } else {
+                    self.showToast(msg.isEmpty ? "Install failed for \(item.name)" : msg, canUndo: false)
+                }
+            }
+        }
+    }
+
+    func validateCustomRepo() {
+        let trimmed = customRepoInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !customRepoBusy else { return }
+        customRepoBusy = true
+        customRepoStatus = "Checking blacksmith-source.json on GitHub…"
+        customRepoPreview = nil
+        let sa = selfAppPath
+        opGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var found: BSUpdateItem? = nil
+            var errMsg = ""
+            if let raw = appAllocZeroed(bs_app_update_item_t.self),
+               let ebuf = appAllocZeroed(CChar.self, count: 512) {
+                defer {
+                    bs_mem_host_free(nil, raw)
+                    bs_mem_host_free(nil, ebuf)
+                }
+                let rc = sa.withCString { saPtr in
+                    trimmed.withCString { rPtr in
+                        bs_app_updates_validate_repo(saPtr, rPtr, raw, ebuf, 512)
+                    }
+                }
+                if rc == 0 {
+                    found = Self.decodeUpdateItem(UnsafeRawPointer(raw))
+                } else {
+                    errMsg = String(cString: ebuf)
+                }
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                defer { self.opGroup.leave() }
+                if self.terminating { return }
+                self.customRepoBusy = false
+                if let item = found {
+                    self.customRepoPreview = item
+                    self.customRepoStatus = "Verified Blacksmith source: \(item.name) v\(item.remoteVer)"
+                } else {
+                    self.customRepoStatus = errMsg.isEmpty ? "Not a valid Blacksmith source repository" : errMsg
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Reusable Yellow Alert Badge & Update Sections
+
+internal struct BSYellowAlertBadge: View {
+    var body: some View {
+        Text("!")
+            .font(.system(size: 10.5, weight: .black, design: .rounded))
+            .foregroundStyle(Color.black)
+            .frame(width: 15, height: 15)
+            .background(BSTheme.statusWarn)
+            .clipShape(Circle())
+            .help("Update available or setup action required")
+    }
+}
+
+internal struct BSAppUpdateBanner: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        let appUpd = model.appUpdateItem
+        let coreUpd = model.coreRuntimeUpdateItem
+        let showApp = (appUpd?.updateAvailable == true)
+        let showCore = (coreUpd != nil && (coreUpd?.updateAvailable == true || coreUpd?.installed == false))
+
+        if showApp || showCore {
+            VStack(alignment: .leading, spacing: 10) {
+                if showApp, let app = appUpd {
+                    HStack(spacing: 12) {
+                        BSYellowAlertBadge()
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Blacksmith App Update Available (v\(app.installedVer) → v\(app.remoteVer))")
+                                .font(.system(size: 13.5, weight: .bold))
+                                .foregroundStyle(BSTheme.textPrimary)
+                            Text("Download the latest thin macOS arm64 DMG from GitHub Releases.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(BSTheme.textSecondary)
+                        }
+                        Spacer()
+                        Button("Download v\(app.remoteVer) →") {
+                            model.installUpdateItem(app)
+                        }
+                        .buttonStyle(BSButtonStyle(kind: .primary))
+                    }
+                }
+                if showCore, let core = coreUpd {
+                    let busy = (model.activeInstallKey == core.uniqueKey)
+                    HStack(spacing: 12) {
+                        BSYellowAlertBadge()
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(core.installed
+                                 ? "Blacksmith Forge Core Runtime Update Available (v\(core.installedVer) → v\(core.remoteVer))"
+                                 : "Blacksmith Forge Core Runtime Not Yet Installed in App Support")
+                                .font(.system(size: 13.5, weight: .bold))
+                                .foregroundStyle(BSTheme.textPrimary)
+                            Text("Installs directly into \(model.appDataDir)/Runtime and automatically syncs your Wine bridge.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(BSTheme.textSecondary)
+                        }
+                        Spacer()
+                        Button(busy ? "Installing…" : (core.installed ? "Update Core v\(core.remoteVer)" : "Install Core v\(core.remoteVer)")) {
+                            model.installUpdateItem(core)
+                        }
+                        .buttonStyle(BSButtonStyle(kind: .primary))
+                        .disabled(!model.activeInstallKey.isEmpty)
+                    }
+                }
+            }
+            .padding(14)
+            .background(BSTheme.bgPanel)
+            .overlay(alignment: .leading) {
+                Rectangle().fill(BSTheme.statusWarn).frame(width: 3)
+            }
+            .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.statusWarn.opacity(0.6), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        }
+    }
+}
+
+internal struct BSCoreRuntimeUpdateCard: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        let core = model.coreRuntimeUpdateItem
+        let busy = (core != nil && model.activeInstallKey == core?.uniqueKey)
+        let installed = (core?.installed == true) || model.installerState.bundledRuntimeReady
+        let updAvail = (core?.updateAvailable == true)
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        if updAvail || !installed { BSYellowAlertBadge() }
+                        Text("Blacksmith Forge Core Runtime (Metal 4 + Wine Ingress)")
+                            .font(.system(size: 14.5, weight: .bold))
+                            .foregroundStyle(BSTheme.textPrimary)
+                        if let c = core, !c.installedVer.isEmpty {
+                            BSMonoPill(text: "v\(c.installedVer)")
+                        }
+                        BSStatusBadge(
+                            text: updAvail ? "UPDATE v\(core?.remoteVer ?? "")" : (installed ? "INSTALLED" : "NOT INSTALLED"),
+                            tone: updAvail ? .warn : (installed ? .ok : .warn)
+                        )
+                    }
+                    Text("Managed inside \(model.appDataDir)/Runtime from frumplethrall/Blacksmith.forge. Updating Core atomically replaces Runtime/ and automatically re-syncs BlacksmithWINE.app when installed.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(BSTheme.textSecondary)
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 8) {
+                    Button(model.updatesChecking ? "Checking…" : "↻ Check Updates") {
+                        model.checkUpdatesAsync(silent: false)
+                    }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+                    .disabled(model.updatesChecking)
+
+                    if let c = core {
+                        Button(busy ? "Installing…" : (updAvail ? "Update to v\(c.remoteVer)" : (c.installed ? "Reinstall v\(c.remoteVer)" : "Install Runtime v\(c.remoteVer)"))) {
+                            model.installUpdateItem(c)
+                        }
+                        .buttonStyle(BSButtonStyle(kind: (updAvail || !c.installed) ? .primary : .secondary))
+                        .disabled(!model.activeInstallKey.isEmpty)
+                    }
+                }
+            }
+            if !model.updatesCheckedAt.isEmpty {
+                Text("Last checked: \(model.updatesCheckedAt)\(model.updatesError.isEmpty ? "" : " · \(model.updatesError)")")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(BSTheme.textMuted)
+            }
+        }
+        .padding(14)
+        .background(BSTheme.bgPanel)
+        .overlay(alignment: .leading) {
+            Rectangle().fill((updAvail || !installed) ? BSTheme.statusWarn : BSTheme.statusOk).frame(width: 3)
+        }
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+    }
+}
+
+internal struct BSMasterlistPatronsSection: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("OFFICIAL MASTERLIST — GITHUB RELEASES (frumplethrall)")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(BSTheme.sky)
+                    Text("One-Click SHA-256 Verified Patron Install & Update")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(BSTheme.textPrimary)
+                }
+                Spacer()
+                if !model.updatesCheckedAt.isEmpty {
+                    Text("Checked \(model.updatesCheckedAt)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(BSTheme.textMuted)
+                }
+                Button(model.updatesChecking ? "Checking…" : "↻ Check Updates") {
+                    model.checkUpdatesAsync(silent: false)
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                .disabled(model.updatesChecking)
+            }
+
+            if model.masterlistPatrons.isEmpty {
+                Text(model.updatesChecking ? "Fetching Blacksmith Masterlist from GitHub…" : "Click 'Check Updates' to browse official Patrons from GitHub Releases.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(BSTheme.textSecondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    ForEach(model.masterlistPatrons, id: \.uniqueKey) { item in
+                        let busy = (model.activeInstallKey == item.uniqueKey)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 6) {
+                                if item.updateAvailable { BSYellowAlertBadge() }
+                                Text(item.name)
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(BSTheme.textPrimary)
+                                    .lineLimit(1)
+                                Spacer()
+                                BSMonoPill(text: "v\(item.remoteVer)")
+                            }
+                            Text(item.description)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(BSTheme.textSecondary)
+                                .lineLimit(2)
+                            HStack(spacing: 6) {
+                                BSMonoPill(text: item.category, fg: BSTheme.textMuted)
+                                if item.recommended {
+                                    BSStatusBadge(text: "RECOMMENDED", tone: .sky)
+                                }
+                                if item.installed && !item.updateAvailable {
+                                    BSStatusBadge(text: "UP TO DATE", tone: .ok)
+                                } else if item.updateAvailable {
+                                    BSStatusBadge(text: "v\(item.installedVer) → v\(item.remoteVer)", tone: .warn)
+                                }
+                                Spacer()
+                                Button(busy ? "Installing…" : (item.updateAvailable ? "Update" : (item.installed ? "Reinstall" : "Install"))) {
+                                    model.installUpdateItem(item)
+                                }
+                                .buttonStyle(BSButtonStyle(kind: (item.updateAvailable || !item.installed) ? .primary : .secondary))
+                                .disabled(!model.activeInstallKey.isEmpty || !item.compatible)
+                            }
+                        }
+                        .padding(12)
+                        .background(BSTheme.bgCanvas)
+                        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(item.updateAvailable ? BSTheme.statusWarn : BSTheme.borderDefault, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+                    }
+                }
+            }
+
+            // Custom GitHub Repository Validator
+            VStack(alignment: .leading, spacing: 8) {
+                Text("INSTALL FROM CUSTOM GITHUB REPOSITORY (VERIFIED BY blacksmith-source.json)")
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(BSTheme.textMuted)
+                HStack(spacing: 8) {
+                    TextField("owner/repo or https://github.com/owner/repo", text: $model.customRepoInput)
+                        .textFieldStyle(.plain)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(BSTheme.bgCanvas)
+                        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+                    Button(model.customRepoBusy ? "Validating…" : "Validate Repo") {
+                        model.validateCustomRepo()
+                    }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+                    .disabled(model.customRepoBusy || model.customRepoInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                if !model.customRepoStatus.isEmpty {
+                    Text(model.customRepoStatus)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(model.customRepoPreview != nil ? BSTheme.statusOk : BSTheme.statusWarn)
+                }
+                if let prev = model.customRepoPreview {
+                    let busy = (model.activeInstallKey == prev.uniqueKey)
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(prev.name) · v\(prev.remoteVer) (\(prev.repo))")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(BSTheme.textPrimary)
+                            Text(prev.description)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(BSTheme.textSecondary)
+                        }
+                        Spacer()
+                        Button(busy ? "Installing…" : "Install Verified Source") {
+                            model.installUpdateItem(prev, repoOverride: prev.repo)
+                        }
+                        .buttonStyle(BSButtonStyle(kind: .primary))
+                        .disabled(!model.activeInstallKey.isEmpty || !prev.compatible)
+                    }
+                    .padding(10)
+                    .background(BSTheme.bgCanvas)
+                    .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.statusOk.opacity(0.6), lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusSm))
+                }
+            }
+            .padding(.top, 6)
+        }
+        .padding(14)
+        .background(BSTheme.bgPanel)
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+    }
+}
+
+internal struct BSMasterlistShelvesAndCastsSection: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        let catalog = model.masterlistShelves + model.masterlistCasts
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("OFFICIAL SHELVES & CASTS CATALOG (GITHUB RELEASES)")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(BSTheme.sky)
+                    Text("One-Click Install & Update into App Support")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(BSTheme.textPrimary)
+                }
+                Spacer()
+                Button(model.updatesChecking ? "Checking…" : "↻ Check Updates") {
+                    model.checkUpdatesAsync(silent: false)
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                .disabled(model.updatesChecking)
+            }
+
+            if catalog.isEmpty {
+                Text(model.updatesChecking ? "Checking official Shelves & Casts…" : "Click 'Check Updates' to fetch official Shelves & Casts from GitHub Releases.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(BSTheme.textSecondary)
+            } else {
+                ForEach(catalog, id: \.uniqueKey) { item in
+                    let busy = (model.activeInstallKey == item.uniqueKey)
+                    HStack(spacing: 12) {
+                        if item.updateAvailable { BSYellowAlertBadge() }
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 8) {
+                                Text(item.name)
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(BSTheme.textPrimary)
+                                BSMonoPill(text: item.kind == BS_APP_UPD_CAST ? "CAST" : item.category.uppercased(), fg: BSTheme.sky)
+                                BSMonoPill(text: "v\(item.remoteVer)")
+                                if item.installed && !item.updateAvailable {
+                                    BSStatusBadge(text: "UP TO DATE", tone: .ok)
+                                } else if item.updateAvailable {
+                                    BSStatusBadge(text: "v\(item.installedVer) → v\(item.remoteVer)", tone: .warn)
+                                }
+                            }
+                            Text(item.description)
+                                .font(.system(size: 12))
+                                .foregroundStyle(BSTheme.textSecondary)
+                        }
+                        Spacer()
+                        Button(busy ? "Installing…" : (item.updateAvailable ? "Update" : (item.installed ? "Reinstall" : "Install"))) {
+                            model.installUpdateItem(item)
+                        }
+                        .buttonStyle(BSButtonStyle(kind: (item.updateAvailable || !item.installed) ? .primary : .secondary))
+                        .disabled(!model.activeInstallKey.isEmpty)
+                    }
+                    .padding(12)
+                    .background(BSTheme.bgCanvas)
+                    .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(item.updateAvailable ? BSTheme.statusWarn : BSTheme.borderDefault, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+                }
+            }
+        }
+        .padding(14)
+        .background(BSTheme.bgPanel)
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+    }
+}

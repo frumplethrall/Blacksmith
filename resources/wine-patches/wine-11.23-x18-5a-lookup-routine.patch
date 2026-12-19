@@ -1,0 +1,83 @@
+diff -ruN a/dlls/ntdll/teb_slot.c b/dlls/ntdll/teb_slot.c
+--- a/dlls/ntdll/teb_slot.c	2026-12-01 01:26:37
++++ b/dlls/ntdll/teb_slot.c	2026-12-01 01:27:13
+@@ -12,22 +12,36 @@
+ #define WIN32_NO_STATUS
+ #include "windef.h"
+ #include "winternl.h"
++#include "wine/asm.h"
+ #include "wine/guest_window.h"
+ 
+ #if defined(__aarch64__) && !defined(__arm64ec__)
+ 
+ /***********************************************************************
++ *           teb_slot_lookup
++ *
++ * The one Windows-side copy of the lookup, for C and assembly alike: the thread block from the slot
++ * published on the info page. Returns it in x16; changes only x16 and x17. The caller must have saved
++ * x30 or not need it.
++ */
++__ASM_GLOBAL_FUNC( teb_slot_lookup,
++                   "mrs x16, tpidrro_el0\n\t"
++                   "and x16, x16, #0xfffffffffffffff8\n\t"
++                   "mov x17, #" WINE_GUEST_WINDOW_INFO_PAGE_ASM "\n\t"
++                   "ldr w17, [x17]\n\t"              /* the slot number */
++                   "ldr x16, [x16, x17, lsl #3]\n\t" /* the thread's data */
++                   "ldr x16, [x16]\n\t"              /* its first field, the thread block */
++                   "ret" )
++
++/***********************************************************************
+  *           NtCurrentTeb   (NTDLL.@)
+  */
+ TEB * WINAPI NtCurrentTeb(void)
+ {
+-    ULONG_PTR tsd;
+-    ULONG slot = *(const ULONG *)WINE_GUEST_WINDOW_INFO_PAGE;
++    register TEB *teb __asm__( "x16" );
+ 
+-    __asm__( "mrs %0, tpidrro_el0" : "=r" (tsd) );
+-    tsd &= ~(ULONG_PTR)7;
+-    /* the slot holds the thread's data, whose first field is its thread block */
+-    return **(TEB ***)(tsd + slot * sizeof(void *));
++    __asm__( "bl teb_slot_lookup" : "=r" (teb) : : "x17", "x30" );
++    return teb;
+ }
+ 
+ #endif
+diff -ruN a/dlls/ntdll/unix/guest_window.c b/dlls/ntdll/unix/guest_window.c
+--- a/dlls/ntdll/unix/guest_window.c	2026-12-01 01:26:37
++++ b/dlls/ntdll/unix/guest_window.c	2026-12-01 01:26:45
+@@ -86,9 +86,6 @@
+ 
+ #ifdef __aarch64__
+ 
+-#define GUEST_WINDOW_STR2(x) #x
+-#define GUEST_WINDOW_STR(x) GUEST_WINDOW_STR2(x)
+-
+ /***********************************************************************
+  *           guest_window_teb_from_slot
+  *
+@@ -98,7 +95,7 @@
+ __ASM_GLOBAL_FUNC( guest_window_teb_from_slot,
+                    "mrs x10, tpidrro_el0\n\t"
+                    "and x10, x10, #0xfffffffffffffff8\n\t"
+-                   "mov x16, #" GUEST_WINDOW_STR(WINE_GUEST_WINDOW_INFO_PAGE) "\n\t"
++                   "mov x16, #" WINE_GUEST_WINDOW_INFO_PAGE_ASM "\n\t"
+                    "ldr w16, [x16]\n\t"              /* the slot number */
+                    "ldr x10, [x10, x16, lsl #3]\n\t" /* the thread's data */
+                    "ldr x10, [x10]\n\t"              /* its first field, the thread block */
+diff -ruN a/include/wine/guest_window.h b/include/wine/guest_window.h
+--- a/include/wine/guest_window.h	2026-12-01 01:26:37
++++ b/include/wine/guest_window.h	2026-12-01 01:26:41
+@@ -9,6 +9,11 @@
+ #define WINE_GUEST_WINDOW_BASE      0x8000000000  /* 512 GB */
+ #define WINE_GUEST_WINDOW_INFO_PAGE 0x8100000000  /* the read-only info page, just above the 4 GB window */
+ 
++/* The info page's address as text, for assembly. */
++#define WINE_GUEST_WINDOW_STR2(x) #x
++#define WINE_GUEST_WINDOW_STR(x) WINE_GUEST_WINDOW_STR2(x)
++#define WINE_GUEST_WINDOW_INFO_PAGE_ASM WINE_GUEST_WINDOW_STR(WINE_GUEST_WINDOW_INFO_PAGE)
++
+ /* Windows' shared user data page. 32-bit guest code keeps the Windows address (the emulator adds the window
+  * base); all other code (ARM64 Windows-side and native) reads the copy inside the window. */
+ #ifdef __i386__

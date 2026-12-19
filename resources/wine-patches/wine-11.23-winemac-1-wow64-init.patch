@@ -1,0 +1,55 @@
+diff --git a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
+index cc3d3b3..a8393e7 100644
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -26,6 +26,7 @@
+ 
+ #include "config.h"
+ #include "macdrv.h"
++#include "wine/guest_window.h"
+ 
+ #include <Security/AuthSession.h>
+ #include <IOKit/pwr_mgt/IOPMLib.h>
+@@ -614,7 +615,7 @@ static NTSTATUS wow64_init(void *arg)
+     } *params32 = arg;
+     struct init_params params;
+ 
+-    params.strings = UlongToPtr(params32->strings);
++    params.strings = __wine_guest_ptr(params32->strings);
+     params.app_icon_callback = params32->app_icon_callback;
+     params.app_quit_request_callback = params32->app_quit_request_callback;
+     return macdrv_init(&params);
+--- a/include/wine/guest_window.h
++++ b/include/wine/guest_window.h
+@@ -25,6 +25,8 @@
+ #if defined(__WINE_PE_BUILD) && defined(NTSYSAPI)
+ NTSYSAPI void * WINAPI __wine_guest_ptr( ULONG guest );
+ NTSYSAPI BOOLEAN WINAPI __wine_guest_addr( const void *native, ULONG *guest );
++#elif defined(WINE_UNIX_LIB) && defined(WINAPI)
++extern void *__wine_guest_ptr( ULONG guest );
+ #endif
+ 
+ #endif /* __WINE_WINE_GUEST_WINDOW_H */
+--- a/dlls/ntdll/unix/guest_window.c
++++ b/dlls/ntdll/unix/guest_window.c
+@@ -62,6 +62,20 @@ void *guest_window_ptr( ULONG guest )
+     return guest ? (void *)(window_base | guest) : NULL;
+ }
+ 
++/***********************************************************************
++ *           __wine_guest_ptr
++ *
++ * Exported Unix-side entry point for Wine unixlibs (winemac.so, etc.),
++ * mirroring ntdll.dll's __wine_guest_ptr: < 64 KB and >= 0xfffe0000
++ * pass through unchanged; usable 32-bit guest addresses shift into the window.
++ */
++DECLSPEC_EXPORT void *__wine_guest_ptr( ULONG guest )
++{
++    if (!window_base || guest < usable_floor || guest >= usable_ceiling)
++        return ULongToPtr( guest );
++    return guest_window_ptr( guest );
++}
++
+ /***********************************************************************
+  *           guest_window_u64_ptr
+  *

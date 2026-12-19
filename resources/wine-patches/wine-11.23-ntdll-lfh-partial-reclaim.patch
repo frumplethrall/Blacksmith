@@ -1,0 +1,120 @@
+--- a/dlls/ntdll/heap.c
++++ b/dlls/ntdll/heap.c
+@@ -1747,8 +1747,9 @@
+     struct block first_block;
+ };
+ 
+-#define GROUP_BLOCK_COUNT     (sizeof(((struct group *)0)->free_bits) * 8 - 1)
+-#define GROUP_FLAG_FREE       (1u << GROUP_BLOCK_COUNT)
++#define GROUP_BLOCK_COUNT       (sizeof(((struct group *)0)->free_bits) * 8 - 1)
++#define GROUP_FLAG_FREE         (1u << GROUP_BLOCK_COUNT)
++#define GROUP_RECLAIM_THRESHOLD (GROUP_BLOCK_COUNT / 2)
+ 
+ static inline UINT block_get_group_index( const struct block *block )
+ {
+@@ -1855,7 +1856,27 @@
+ 
+     return affinity;
+ }
++
++/* trim excess completely-freed groups from the top of bin->groups back to the non-LFH subheap */
++static void heap_trim_bin_groups( struct heap *heap, ULONG flags, struct bin *bin )
++{
++    SLIST_ENTRY *entry;
++    struct group *group;
+ 
++    while (RtlQueryDepthSList( &bin->groups ) > ARRAY_SIZE(affinity_mapping))
++    {
++        if (!(entry = RtlInterlockedPopEntrySList( &bin->groups ))) break;
++        group = CONTAINING_RECORD( entry, struct group, entry );
++        if ((ULONG)ReadAcquire( &group->free_bits ) == ~GROUP_FLAG_FREE)
++        {
++            group_release( heap, flags, bin, group );
++            continue;
++        }
++        RtlInterlockedPushEntrySList( &bin->groups, &group->entry );
++        break;
++    }
++}
++
+ /* acquire a group from the bin, thread takes ownership of a shared group or allocates a new one */
+ static struct group *heap_acquire_bin_group( struct heap *heap, ULONG flags, SIZE_T block_size, struct bin *bin )
+ {
+@@ -1866,8 +1887,17 @@
+     if ((group = InterlockedExchangePointer( (void *)bin_get_affinity_group( bin, affinity ), NULL )))
+         return group;
+ 
+-    if ((entry = RtlInterlockedPopEntrySList( &bin->groups )))
+-        return CONTAINING_RECORD( entry, struct group, entry );
++    while ((entry = RtlInterlockedPopEntrySList( &bin->groups )))
++    {
++        group = CONTAINING_RECORD( entry, struct group, entry );
++        if ((ULONG)ReadAcquire( &group->free_bits ) == ~GROUP_FLAG_FREE &&
++            RtlQueryDepthSList( &bin->groups ) > ARRAY_SIZE(affinity_mapping))
++        {
++            group_release( heap, flags, bin, group );
++            continue;
++        }
++        return group;
++    }
+ 
+     return group_allocate( heap, flags, block_size );
+ }
+@@ -1950,7 +1980,8 @@
+     struct bin *bin, *last = heap->bins + BLOCK_SIZE_BIN_COUNT - 1;
+     SIZE_T i, block_size = block_get_size( block );
+     struct group *group = block_get_group( block );
+-    NTSTATUS status = STATUS_SUCCESS;
++    ULONG bit, old_bits, new_bits;
++    BOOL reclaim;
+ 
+     if (!(block_get_flags( block ) & BLOCK_FLAG_LFH)) return STATUS_UNSUCCESSFUL;
+ 
+@@ -1963,15 +1994,41 @@
+     block_set_flags( block, (BYTE)~BLOCK_FLAG_LFH, BLOCK_FLAG_FREE );
+     mark_block_free( block + 1, (char *)block + block_size - (char *)(block + 1), flags );
+ 
+-    /* if this was the last used block in a group and GROUP_FLAG_FREE was set */
+-    if (InterlockedOr( &group->free_bits, 1 << i ) == ~(1 << i))
++    /* Atomically set the freed bit. If the group was detached (GROUP_FLAG_FREE set) and now has
++     * enough free slots (Windows LFH partial-segment reclamation), atomically clear GROUP_FLAG_FREE
++     * to claim exclusive ownership and return the group to the bin for reuse instead of orphaning
++     * 30/31 free slots behind a single surviving block. */
++    bit = 1u << i;
++    do
+     {
+-        /* thread now owns the group, and can release it to its bin */
+-        group->free_bits = ~GROUP_FLAG_FREE;
+-        status = heap_release_bin_group( heap, flags, bin, group );
++        old_bits = (ULONG)ReadNoFence( &group->free_bits );
++        new_bits = old_bits | bit;
++        reclaim = FALSE;
++        if ((new_bits & GROUP_FLAG_FREE) &&
++            __builtin_popcount( new_bits & ~GROUP_FLAG_FREE ) >= GROUP_RECLAIM_THRESHOLD)
++        {
++            new_bits &= ~GROUP_FLAG_FREE;
++            reclaim = TRUE;
++        }
++    } while ((ULONG)InterlockedCompareExchange( &group->free_bits, (LONG)new_bits, (LONG)old_bits ) != old_bits);
++
++    if (reclaim)
++    {
++        ULONG affinity;
++
++        if ((ULONG)ReadAcquire( &group->free_bits ) == ~GROUP_FLAG_FREE)
++            return heap_release_bin_group( heap, flags, bin, group );
++
++        affinity = group->affinity;
++        if (InterlockedCompareExchangePointer( (void *)bin_get_affinity_group( bin, affinity ), group, NULL ))
++            RtlInterlockedPushEntrySList( &bin->groups, &group->entry );
++        return STATUS_SUCCESS;
+     }
+ 
+-    return status;
++    if (new_bits == ~GROUP_FLAG_FREE)
++        heap_trim_bin_groups( heap, flags, bin );
++
++    return STATUS_SUCCESS;
+ }
+ 
+ static void bin_try_enable( struct heap *heap, struct bin *bin )

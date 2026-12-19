@@ -1,0 +1,56 @@
+--- a/dlls/ntdll/guest_window.c	2026-12-01 13:38:59
++++ b/dlls/ntdll/guest_window.c	2026-12-01 13:38:59
+@@ -13,6 +13,7 @@
+ #include "windef.h"
+ #include "winternl.h"
+ #include "wine/guest_window.h"
++#include "ntdll_misc.h"
+ 
+ #ifdef __aarch64__
+ 
+@@ -45,6 +46,14 @@
+     return TRUE;
+ }
+ 
++BOOL is_guest_window_addr( const void *addr )
++{
++    ULONG guest;
++
++    if (__wine_guest_window_base) return __wine_guest_addr( addr, &guest );
++    return (ULONG64)(ULONG_PTR)addr < 0x100000000ULL;
++}
++
+ #else
+ 
+ ULONG_PTR __wine_guest_window_base = 0;
+@@ -59,4 +68,9 @@
+     return FALSE;
+ }
+ 
++BOOL is_guest_window_addr( const void *addr )
++{
++    return (ULONG64)(ULONG_PTR)addr < 0x100000000ULL;
++}
++
+ #endif
+--- a/dlls/ntdll/ntdll_misc.h	2026-12-01 13:38:59
++++ b/dlls/ntdll/ntdll_misc.h	2026-12-01 13:38:59
+@@ -120,6 +120,7 @@
+ /* FLS data */
+ extern TEB_FLS_DATA *fls_alloc_data(void);
+ extern void heap_thread_detach(void);
++extern BOOL is_guest_window_addr( const void *addr );
+ 
+ /* register context */
+ 
+--- a/dlls/ntdll/loader.c	2026-12-01 13:38:59
++++ b/dlls/ntdll/loader.c	2026-12-01 13:38:59
+@@ -4521,7 +4521,7 @@
+     else
+     {
+ #ifdef _WIN64
+-        if (NtCurrentTeb()->WowTebOffset && !((ULONG_PTR)*entry >> 32)) init_wow64( context );
++        if (NtCurrentTeb()->WowTebOffset && is_guest_window_addr( *entry )) init_wow64( context );
+ #endif
+ #ifdef __arm64ec__
+         arm64ec_thread_init();

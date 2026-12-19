@@ -1,0 +1,66 @@
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index 1a81c24..780a1d6 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -2991,31 +2991,40 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+         if ((sec[i].Characteristics & IMAGE_SCN_MEM_SHARED) &&
+             (sec[i].Characteristics & IMAGE_SCN_MEM_WRITE))
+         {
+-            TRACE_(module)( "%s mapping shared section %.8s at %p off %x (%x) size %lx (%lx) flags %x\n",
+-                            debugstr_us(nt_name), sec[i].Name, ptr + sec[i].VirtualAddress,
+-                            sec[i].PointerToRawData, (int)pos, file_size, map_size,
+-                            sec[i].Characteristics );
+-            if (map_file_into_view( view, shared_fd, sec[i].VirtualAddress, map_size, pos,
+-                                    VPROT_COMMITTED | VPROT_READ | VPROT_WRITE, FALSE ) != STATUS_SUCCESS)
++            if ((sec[i].VirtualAddress | map_size | pos) & host_page_mask)
+             {
+-                ERR_(module)( "Could not map %s shared section %.8s\n", debugstr_us(nt_name), sec[i].Name );
+-                goto done;
++                WARN_(module)( "%s mapping unaligned shared section %.8s at %p size %lx privately\n",
++                               debugstr_us(nt_name), sec[i].Name, ptr + sec[i].VirtualAddress, map_size );
++                pos += map_size;
+             }
+-
+-            /* check if the import directory falls inside this section */
+-            if (imports && imports->VirtualAddress >= sec[i].VirtualAddress &&
+-                imports->VirtualAddress < sec[i].VirtualAddress + map_size)
++            else
+             {
+-                UINT_PTR base = imports->VirtualAddress & ~host_page_mask;
+-                UINT_PTR end = base + ROUND_SIZE( imports->VirtualAddress, imports->Size, host_page_mask );
+-                if (end > sec[i].VirtualAddress + map_size) end = sec[i].VirtualAddress + map_size;
+-                if (end > base)
+-                    map_file_into_view( view, shared_fd, base, end - base,
+-                                        pos + (base - sec[i].VirtualAddress),
+-                                        VPROT_COMMITTED | VPROT_READ | VPROT_WRITECOPY, FALSE );
++                TRACE_(module)( "%s mapping shared section %.8s at %p off %x (%x) size %lx (%lx) flags %x\n",
++                                debugstr_us(nt_name), sec[i].Name, ptr + sec[i].VirtualAddress,
++                                sec[i].PointerToRawData, (int)pos, file_size, map_size,
++                                sec[i].Characteristics );
++                if (map_file_into_view( view, shared_fd, sec[i].VirtualAddress, map_size, pos,
++                                        VPROT_COMMITTED | VPROT_READ | VPROT_WRITE, FALSE ) != STATUS_SUCCESS)
++                {
++                    ERR_(module)( "Could not map %s shared section %.8s\n", debugstr_us(nt_name), sec[i].Name );
++                    goto done;
++                }
++
++                /* check if the import directory falls inside this section */
++                if (imports && imports->VirtualAddress >= sec[i].VirtualAddress &&
++                    imports->VirtualAddress < sec[i].VirtualAddress + map_size)
++                {
++                    UINT_PTR base = imports->VirtualAddress & ~host_page_mask;
++                    UINT_PTR end = base + ROUND_SIZE( imports->VirtualAddress, imports->Size, host_page_mask );
++                    if (end > sec[i].VirtualAddress + map_size) end = sec[i].VirtualAddress + map_size;
++                    if (end > base)
++                        map_file_into_view( view, shared_fd, base, end - base,
++                                            pos + (base - sec[i].VirtualAddress),
++                                            VPROT_COMMITTED | VPROT_READ | VPROT_WRITECOPY, FALSE );
++                }
++                pos += map_size;
++                continue;
+             }
+-            pos += map_size;
+-            continue;
+         }
+ 
+         TRACE_(module)( "mapping %s section %.8s at %p off %x size %x virt %x flags %x\n",

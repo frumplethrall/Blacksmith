@@ -1,0 +1,32 @@
+diff --git a/loader/main.c b/loader/main.c
+index ca55eb1..73bf188 100644
+--- a/loader/main.c
++++ b/loader/main.c
+@@ -50,6 +50,9 @@
+  * section is used to reserve the low 8GB of address space.
+  *
+  * On ARM64, PAGEZERO is used to reserve the low 8GB of address space.
++ *
++ * In the guest window build (macOS ARM64 without the cross-architecture entitlement) macOS keeps
++ * the low 4GB for itself, so nothing is listed here: ntdll reserves the 32-bit guest window on its own.
+  */
+ #ifdef __x86_64__
+ __asm__(".zerofill WINE_RESERVE,WINE_RESERVE");
+@@ -60,7 +63,7 @@ static struct wine_preload_info preload_info[] =
+ {
+ #ifdef __x86_64__
+     { __wine_reserve,  sizeof(__wine_reserve)  }, /*         0x1000 -    0x200000000: low 8GB */
+-#else
++#elif !defined(__aarch64__)
+     { (void *)0x1000, 0 },                        /*         0x1000 - end of PAGEZERO */
+ #endif
+     { 0, 0 }                                      /* end of list */
+@@ -72,7 +75,7 @@ static void init_reserved_areas(void)
+ {
+     int i;
+ 
+-#ifndef __x86_64__
++#if !defined(__x86_64__) && !defined(__aarch64__)
+     Dl_info dli;
+     /* Fill in the size of PAGEZERO */
+     if (dladdr( __func__, &dli ))

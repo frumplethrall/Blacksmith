@@ -1,0 +1,18 @@
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -1261,6 +1261,15 @@ NTSTATUS load_builtin( struct pe_mapping_info *pe_mapping, USHORT machine,
+         if (loadorder == LO_NATIVE) return STATUS_DLL_NOT_FOUND;
+         loadorder = LO_BUILTIN;  /* builtin with no fallback since mapping a fake dll is not useful */
+     }
++#if defined(__APPLE__) && defined(__aarch64__)
++    else if (pe_mapping->image.machine == IMAGE_FILE_MACHINE_ARM64)
++    {
++        WARN( "%s is a native ARM64 PE (uses x18 TEB); falling back to builtin\n",
++              debugstr_us(&pe_mapping->nt_name) );
++        if (loadorder == LO_NATIVE) return STATUS_DLL_NOT_FOUND;
++        loadorder = LO_BUILTIN;
++    }
++#endif
+ 
+     if (current_machine == IMAGE_FILE_MACHINE_ARM64 && search_machine == IMAGE_FILE_MACHINE_AMD64)
+     {

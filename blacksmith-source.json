@@ -1,0 +1,24 @@
+{
+  "schema": "blacksmith.source.v1",
+  "kind": "app",
+  "id": "blacksmith",
+  "name": "Blacksmith",
+  "description": "Native macOS desktop app for managing Blacksmith's Metal 4 runtime, Patrons, Shelves, Wine 11.23 + MIT FEX, NotProton Steam hooks, and Nibbler diagnostics.",
+  "owner": "frumplethrall",
+  "repo": "frumplethrall/Blacksmith",
+  "homepage": "https://github.com/frumplethrall/Blacksmith",
+  "version": "0.1.7.1",
+  "abi_gen": 4,
+  "min_sdk_version": "0.4.0.0",
+  "provides": [],
+  "requires": [],
+  "assets": [
+    {
+      "role": "dmg",
+      "filename": "Blacksmith-thin-macOS-arm64.dmg",
+      "url": "https://github.com/frumplethrall/Blacksmith/releases/latest/download/Blacksmith-thin-macOS-arm64.dmg",
+      "sha256": "",
+      "bytes": 0
+    }
+  ]
+}

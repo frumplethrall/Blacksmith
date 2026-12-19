@@ -1,0 +1,1423 @@
+/*
+ * BlacksmithApp/src/bs_app_tabs_tools.swift
+ * Enterprise SwiftUI views for Tabs 03–07:
+ *   03 PATRONS   — Local .patron drag-and-drop import, installed overview, planned masterlist
+ *   04 RUNTIMES  — Real Runner Shelves scanned from shelf.conf + live Steam/Metal 4 hooks
+ *   05 SHELVES   — Real declarative Shelves discovered on disk
+ *   06 STORES    — Live Steam connector (config.vdf) + planned storefront Shelves
+ *   07 LOGS/CACHE — Real .nibble archive reader (via blacksmith.bsmith) & per-game cache purge
+ */
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - TAB 03: PATRONS (LOCAL IMPORT & UPCOMING MASTERLIST)
+
+internal struct BSPatronsCatalogTab: View {
+    @ObservedObject var model: BSAppModel
+    @State private var searchText: String = ""
+    @State private var dropTargeted: Bool = false
+
+    private var filteredInstalled: [BSPatronRow] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if q.isEmpty { return model.patrons }
+        return model.patrons.filter { p in
+            p.displayName.lowercased().contains(q)
+                || p.stem.lowercased().contains(q)
+                || p.provides.joined(separator: " ").lowercased().contains(q)
+        }
+    }
+
+    var body: some View {
+        BSSectionHeader(kicker: "Out-of-Tree .patron Packages", title: "Patrons") {
+            HStack(spacing: 8) {
+                Button("Open Patrons Folder") { model.openPatronsFolder() }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+                Button("+ Import .patron…") { model.promptImportPatronPanel() }
+                    .buttonStyle(BSButtonStyle(kind: .primary))
+            }
+        }
+
+        // Real drag-and-drop .patron installer drop zone
+        VStack(spacing: 8) {
+            Text("Drop a .patron Bundle Here to Install")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(dropTargeted ? BSTheme.iceBright : BSTheme.textPrimary)
+            Text("Patrons are verified statically via Contents/Resources/manifest.conf (zero dlopen) and copied into \(model.patronsDir).")
+                .font(.system(size: 12))
+                .foregroundStyle(BSTheme.textSecondary)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                BSMonoPill(text: "Verified against Forge C23 ABI v1")
+                BSStatusBadge(
+                    text: model.installerState.overlayPatronInstalled ? "OVERLAY PATRON READY" : "OVERLAY PATRON RECOMMENDED",
+                    tone: model.installerState.overlayPatronInstalled ? .ok : .warn
+                )
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(18)
+        .background(dropTargeted ? BSTheme.bgRowSelected : BSTheme.bgElevated)
+        .overlay(
+            RoundedRectangle(cornerRadius: BSTheme.radiusMd)
+                .stroke(dropTargeted ? BSTheme.sky : BSTheme.borderDefault, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted) { providers in
+            guard !providers.isEmpty else { return false }
+            for provider in providers {
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    var url: URL? = nil
+                    if let data = item as? Data {
+                        url = URL(dataRepresentation: data, relativeTo: nil)
+                    } else if let direct = item as? URL {
+                        url = direct
+                    }
+                    guard let path = url?.path else { return }
+                    Task { @MainActor in
+                        model.importPatronFromPath(path)
+                    }
+                }
+            }
+            return true
+        }
+
+        // Search installed Patrons
+        HStack(spacing: 10) {
+            TextField("Filter installed Patrons by name, stem, or capability…", text: $searchText)
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(BSTheme.bgElevated)
+                .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+            Button("Manage Boot Order →") { model.activeTab = .boot }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+        }
+
+        if filteredInstalled.isEmpty {
+            Text(model.patrons.isEmpty
+                 ? "No Patrons currently installed. Drag any .patron bundle above or click Import .patron…."
+                 : "No installed Patrons match '\(searchText)'.")
+                .font(.system(size: 12.5))
+                .foregroundStyle(BSTheme.textMuted)
+                .frame(maxWidth: .infinity)
+                .padding(20)
+                .background(BSTheme.bgPanel)
+                .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        } else {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(filteredInstalled) { p in
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(p.displayName)
+                                .font(.system(size: 13.5, weight: .bold))
+                                .foregroundStyle(BSTheme.textPrimary)
+                                .lineLimit(1)
+                            Spacer()
+                            BSMonoPill(text: "v\(p.version)")
+                        }
+                        Text(p.provides.isEmpty
+                             ? p.filename
+                             : "Provides: \(p.provides.joined(separator: ", "))")
+                            .font(.system(size: 12))
+                            .foregroundStyle(BSTheme.textSecondary)
+                        if model.techDetails {
+                            Text("\(p.stem) · ABI v\(p.sdkAbi) · \(p.fullPath)")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(BSTheme.sky)
+                                .lineLimit(2)
+                        }
+                        HStack {
+                            BSStatusBadge(
+                                text: p.enabled ? "INSTALLED · ACTIVE" : "INSTALLED · DISABLED",
+                                tone: p.enabled ? .ok : .muted
+                            )
+                            Spacer()
+                            if let upd = model.updateInfoForPatron(p.stem), upd.updateAvailable {
+                                let busy = (model.activeInstallKey == upd.uniqueKey)
+                                Button(busy ? "Updating…" : "Update → v\(upd.remoteVer)") {
+                                    model.installUpdateItem(upd)
+                                }
+                                .buttonStyle(BSButtonStyle(kind: .primary))
+                                .disabled(!model.activeInstallKey.isEmpty || !upd.compatible)
+                            }
+                            Button(p.enabled ? "Disable" : "Enable") {
+                                model.togglePatron(p.stem)
+                            }
+                            .buttonStyle(BSButtonStyle(kind: .secondary))
+                        }
+                    }
+                    .padding(14)
+                    .background(BSTheme.bgPanel)
+                    .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+                }
+            }
+        }
+
+        BSMasterlistPatronsSection(model: model)
+    }
+}
+
+// MARK: - TAB 04: RUNTIMES & HOOKS
+
+internal struct BSRuntimesTab: View {
+    @ObservedObject var model: BSAppModel
+    @State private var wineDropTargeted: Bool = false
+
+    private var runnerShelves: [BSShelfRow] {
+        model.shelves.filter { $0.kind == "runner" }
+    }
+
+    var body: some View {
+        BSSectionHeader(kicker: "Execution Layer & On-Demand Wine Setup", title: "Runtimes & Hooks") {
+            HStack(spacing: 8) {
+                Button("Open Runners Folder") { model.openRunnersFolder() }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+                Button("Rescan") {
+                    model.refreshInstallerStatus()
+                    model.reloadWineStatus()
+                    model.reloadShelves()
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+            }
+        }
+
+        // Core Forge Runtime Card (App Support Runtime + Auto Wine Bridge Sync)
+        BSCoreRuntimeUpdateCard(model: model)
+
+        // On-Demand Upstream Wine 11.23 + Bundled MIT FEX-Emu 2611.1 Setup Card
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text("Upstream Wine 11.23 + MIT FEX-Emu 2611.1")
+                            .font(.system(size: 14.5, weight: .bold))
+                            .foregroundStyle(BSTheme.textPrimary)
+                        BSStatusBadge(
+                            text: model.wineStatus.bridgeSynced ? "READY"
+                                : (model.wineStatus.wineInstalled ? "BRIDGE SYNC NEEDED" : "NOT INSTALLED"),
+                            tone: model.wineStatus.bridgeSynced ? .ok : .warn
+                        )
+                    }
+                    Text("Blacksmith.app bundles zero LGPL Wine binaries. Setup downloads upstream Wine 11.23 from dl.winehq.org, applies Blacksmith's 63 patches locally, packages BlacksmithWINE.app with bundled MIT FEX-Emu 2611.1, and registers shelf_wine1123 inside Application Support/Blacksmith.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(BSTheme.textSecondary)
+                }
+                Spacer(minLength: 8)
+            }
+
+            HStack(spacing: 6) {
+                BSStatusBadge(
+                    text: model.wineStatus.fexStagedInApp ? "✓ MIT FEX 2611.1 BUNDLED" : "! FEX MISSING",
+                    tone: model.wineStatus.fexStagedInApp ? .ok : .warn
+                )
+                BSStatusBadge(
+                    text: model.wineStatus.patchesStagedInApp ? "✓ WINE 11.23 PATCHES" : "! PATCHES MISSING",
+                    tone: model.wineStatus.patchesStagedInApp ? .ok : .warn
+                )
+                BSStatusBadge(
+                    text: model.wineStatus.clangReady ? "✓ XCODE CLT" : "! INSTALL XCODE CLT",
+                    tone: model.wineStatus.clangReady ? .ok : .warn
+                )
+                BSStatusBadge(
+                    text: model.wineStatus.llvmMingwReady ? "✓ LLVM-MINGW READY" : "AUTO-FETCHES LLVM-MINGW",
+                    tone: model.wineStatus.llvmMingwReady ? .ok : .sky
+                )
+            }
+
+            if !model.wineStatus.clangReady {
+                Text("Step 1: Click 'Install Xcode CLT' below to open Apple's installer, then click Rescan (or drop an existing BlacksmithWINE.app below).")
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(BSTheme.statusWarn)
+            } else if !model.wineStatus.llvmMingwReady && !model.wineStatus.wineInstalled {
+                Text("Click 'Install LLVM-MinGW' now or click 'Download & Install Wine 11.23 + FEX' directly (auto-downloads mstorsjo/llvm-mingw alongside Wine 11.23).")
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(BSTheme.textSecondary)
+            }
+
+            if !model.wineSetupStatus.isEmpty {
+                Text(model.wineSetupStatus)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(BSTheme.ice)
+            }
+
+            HStack(spacing: 8) {
+                if !model.wineStatus.clangReady {
+                    Button("Install Xcode CLT") {
+                        model.installXcodeCommandLineTools()
+                    }
+                    .buttonStyle(BSButtonStyle(kind: .primary))
+                    .disabled(model.wineSetupBusy)
+                }
+
+                if !model.wineStatus.llvmMingwReady {
+                    Button("Install LLVM-MinGW") {
+                        model.startLlvmMingwInstall()
+                    }
+                    .buttonStyle(BSButtonStyle(kind: model.wineStatus.clangReady ? .secondary : .secondary))
+                    .disabled(model.wineSetupBusy || !model.wineStatus.patchesStagedInApp)
+                }
+
+                if model.wineSetupBusy {
+                    Button("Cancel Setup") { model.cancelWineSetupIfRunning() }
+                        .buttonStyle(BSButtonStyle(kind: .danger))
+                } else {
+                    Button(model.wineStatus.wineInstalled
+                           ? "Rebuild Upstream Wine 11.23 + FEX"
+                           : "Download & Install Wine 11.23 + FEX") {
+                        model.startUpstreamWineSetup()
+                    }
+                    .buttonStyle(BSButtonStyle(kind: model.wineStatus.clangReady ? .primary : .secondary))
+                    .disabled(!(model.wineStatus.patchesStagedInApp && model.wineStatus.fexStagedInApp && model.wineStatus.clangReady))
+                }
+
+                Button("Import BlacksmithWINE.app…") {
+                    model.promptImportWineAppPanel()
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                .disabled(model.wineSetupBusy)
+
+                if model.wineStatus.wineInstalled {
+                    Button("Re-Apply Bridge & Shelf") {
+                        model.reapplyWineBridge()
+                    }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+                    .disabled(model.wineSetupBusy)
+                }
+            }
+
+            // Drop zone for existing BlacksmithWINE.app
+            VStack(spacing: 4) {
+                Text("Drop an Existing BlacksmithWINE.app Here to Import & Sync Bridge")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(wineDropTargeted ? BSTheme.iceBright : BSTheme.textSecondary)
+                Text("Target: \(model.runnersDir)/BlacksmithWINE.app")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(BSTheme.textMuted)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(12)
+            .background(wineDropTargeted ? BSTheme.bgRowSelected : BSTheme.bgCanvas)
+            .overlay(
+                RoundedRectangle(cornerRadius: BSTheme.radiusMd)
+                    .stroke(wineDropTargeted ? BSTheme.sky : BSTheme.borderDefault, style: StrokeStyle(lineWidth: 1.2, dash: [6, 4]))
+            )
+            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+            .onDrop(of: [UTType.fileURL], isTargeted: $wineDropTargeted) { providers in
+                guard let provider = providers.first else { return false }
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    var url: URL? = nil
+                    if let data = item as? Data {
+                        url = URL(dataRepresentation: data, relativeTo: nil)
+                    } else if let direct = item as? URL {
+                        url = direct
+                    }
+                    guard let path = url?.path else { return }
+                    Task { @MainActor in
+                        model.importWineAppFromPath(path)
+                    }
+                }
+                return true
+            }
+
+            if model.wineSetupBusy || !model.wineSetupLog.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("WINE 11.23 SETUP LOG")
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(BSTheme.textMuted)
+                        Spacer()
+                        Button("Copy Log") {
+                            model.copyToClipboard(model.wineSetupLog, toast: "Copied Wine setup log")
+                        }
+                        .buttonStyle(BSButtonStyle(kind: .secondary))
+                        if !model.wineSetupBusy {
+                            Button("Clear") { model.wineSetupLog = "" }
+                                .buttonStyle(BSButtonStyle(kind: .secondary))
+                        }
+                    }
+                    ScrollView {
+                        Text(model.wineSetupLog)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(Color(red: 0xC7 / 255.0, green: 0xDC / 255.0, blue: 0xFA / 255.0))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                    }
+                    .frame(minHeight: 120, maxHeight: 220)
+                    .background(BSTheme.bgConsole)
+                    .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
+                }
+            }
+        }
+        .padding(14)
+        .background(BSTheme.bgPanel)
+        .overlay(alignment: .leading) {
+            Rectangle().fill(model.wineStatus.bridgeSynced ? BSTheme.statusOk : BSTheme.sky).frame(width: 3)
+        }
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+
+        // Steam + NotProton Prerequisites Quick-Setup Card (so clicking Overview banner walks through all 3 prerequisites in one place)
+        if !model.steamReady || !model.installerState.notprotonSteamHooked || !model.installerState.steamDefaultIsBlacksmith {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("STEAM & NOTPROTON PREREQUISITES")
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(BSTheme.sky)
+                        Text("Steam Play Compatibility Unlock & Blacksmith Intercept")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(BSTheme.textPrimary)
+                    }
+                    Spacer()
+                    Button("Open 06 Stores →") { model.activeTab = .stores }
+                        .buttonStyle(BSButtonStyle(kind: .secondary))
+                }
+                Text("macOS Steam requires NotProton to unlock Steam Play Compatibility Mode. Pull official NotProton below, enable it in NotProton.app, then set Blacksmith as Steam's default Compatibility Tool so Blacksmith intercepts NotProton's launch calls directly.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(BSTheme.textSecondary)
+
+                HStack(spacing: 6) {
+                    BSStatusBadge(
+                        text: model.steamReady ? "✓ STEAM READY"
+                            : (model.installerState.steamAppFound ? "! LAUNCH STEAM ONCE" : "! STEAM MISSING"),
+                        tone: model.steamReady ? .ok : .warn
+                    )
+                    BSStatusBadge(
+                        text: model.installerState.notprotonSteamHooked
+                            ? "✓ NOTPROTON HOOKED\(model.installerState.notprotonVersion.isEmpty ? "" : " v\(model.installerState.notprotonVersion)")"
+                            : (model.installerState.notprotonAppFound ? "! OPEN NOTPROTON TO HOOK STEAM" : "! NOTPROTON MISSING"),
+                        tone: model.installerState.notprotonSteamHooked ? .ok : .warn
+                    )
+                    BSStatusBadge(
+                        text: model.installerState.steamDefaultIsBlacksmith ? "✓ BLACKSMITH INTERCEPT ACTIVE" : "○ COMPAT TOOL NOT SET",
+                        tone: model.installerState.steamDefaultIsBlacksmith ? .ok : .sky
+                    )
+                }
+
+                if !model.notprotonSetup.status.isEmpty {
+                    Text(model.notprotonSetup.status)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(BSTheme.ice)
+                }
+
+                HStack(spacing: 8) {
+                    if !model.installerState.steamAppFound {
+                        Button("Download Steam…") { model.openSteamDownloadPage() }
+                            .buttonStyle(BSButtonStyle(kind: .primary))
+                    } else if !model.installerState.steamConfigFound {
+                        Button("Launch Steam Once") { model.openSteamApp() }
+                            .buttonStyle(BSButtonStyle(kind: .primary))
+                    }
+
+                    if model.notprotonSetup.busy {
+                        Button("Cancel NotProton Download") { model.cancelNotProtonSetupIfRunning() }
+                            .buttonStyle(BSButtonStyle(kind: .danger))
+                    } else {
+                        Button(model.installerState.notprotonAppFound ? "Update Latest NotProton" : "Download Latest NotProton") {
+                            model.startNotProtonDownload(openAfter: true)
+                        }
+                        .buttonStyle(BSButtonStyle(kind: model.steamReady && !model.installerState.notprotonAppFound ? .primary : .secondary))
+                        .disabled(!model.installerState.notprotonSetupReady)
+                    }
+
+                    if model.installerState.notprotonAppFound && !model.installerState.notprotonSteamHooked {
+                        Button("Open NotProton") { model.openNotProtonApp() }
+                            .buttonStyle(BSButtonStyle(kind: .primary))
+                    }
+
+                    if model.steamReady && model.installerState.notprotonSteamHooked && !model.installerState.steamDefaultIsBlacksmith {
+                        Button("Configure Steam Default") { model.requestInstallBlacksmith() }
+                            .buttonStyle(BSButtonStyle(kind: .primary))
+                            .disabled(model.installerBusy)
+                    }
+                }
+            }
+            .padding(14)
+            .background(BSTheme.bgPanel)
+            .overlay(alignment: .leading) {
+                Rectangle().fill(model.installerState.notprotonSteamHooked ? BSTheme.statusOk : BSTheme.statusWarn).frame(width: 3)
+            }
+            .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        }
+
+        // Discovered Runner Shelves (strictly from App Data Root)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("INSTALLED WINE / RUNNER SHELVES (\(model.shelvesDir))")
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundStyle(BSTheme.textMuted)
+
+            if runnerShelves.isEmpty {
+                Text("No runner Shelves installed yet (empty by default). Click 'Download & Install Wine 11.23 + FEX' or import BlacksmithWINE.app above to register shelf_wine1123.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(BSTheme.textSecondary)
+                    .padding(12)
+            } else {
+                ForEach(runnerShelves) { rt in
+                    Button {
+                        model.setDefaultRunnerShelf(rt)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Circle()
+                                .stroke(rt.isDefault ? BSTheme.sky : BSTheme.borderCheck, lineWidth: 1.5)
+                                .frame(width: 16, height: 16)
+                                .overlay {
+                                    if rt.isDefault {
+                                        Circle().fill(BSTheme.sky).frame(width: 8, height: 8)
+                                    }
+                                }
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 8) {
+                                    Text(rt.title)
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundStyle(BSTheme.textPrimary)
+                                    if !rt.version.isEmpty { BSMonoPill(text: "v\(rt.version)") }
+                                    if !rt.abi.isEmpty { BSMonoPill(text: rt.abi, fg: BSTheme.textSecondary) }
+                                }
+                                if model.techDetails {
+                                    Text(rt.path)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(BSTheme.textMuted)
+                                }
+                            }
+                            Spacer()
+                            BSStatusBadge(text: rt.isDefault ? "ACTIVE DEFAULT" : "CLICK TO SELECT", tone: rt.isDefault ? .ok : .sky)
+                        }
+                        .padding(12)
+                        .background(rt.isDefault ? BSTheme.bgRowSelected : BSTheme.bgCanvas)
+                        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(rt.isDefault ? BSTheme.sky : BSTheme.borderDefault, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(14)
+        .background(BSTheme.bgPanel)
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+
+        // Live Runtime Capabilities & System Hooks
+        VStack(alignment: .leading, spacing: 10) {
+            Text("LIVE SYSTEM HOOKS & METAL 4 CAPABILITIES")
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundStyle(BSTheme.textMuted)
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                hookCard(
+                    title: "Blacksmith Steam Compat Hook",
+                    desc: "Registers bs_shopkeep_runner directly in Steam compatibilitytools.d with strict App Data Root isolation.",
+                    badge: model.installerState.steamDefaultIsBlacksmith ? "ACTIVE" : "INACTIVE",
+                    tone: model.installerState.steamDefaultIsBlacksmith ? .ok : .muted
+                )
+                hookCard(
+                    title: "Sealed Blacksmith Core Payload",
+                    desc: "Signed blacksmith.bsmith, Shopkeep runner, Wine bridge drivers, MIT FEX 2611.1, and Wine 11.23 patch series (0 bundled LGPL binaries).",
+                    badge: model.installerState.bundledRuntimeReady ? "STAGED" : "SDK-ONLY",
+                    tone: model.installerState.bundledRuntimeReady ? .ok : .warn
+                )
+                hookCard(
+                    title: "Metal 4 Hardware Capabilities",
+                    desc: "RT=\(model.sysInfo.rtReady ? "ON" : "OFF") · Mesh=\(model.sysInfo.meshReady ? "ON" : "OFF") · MetalFX=\(model.sysInfo.metalfxReady ? "ON" : "OFF") · Tensor=\(model.sysInfo.tensorReady ? "ON" : "OFF")",
+                    badge: model.sysInfo.metal4Ready ? "APPLE\(model.sysInfo.gpuFamily)" : "PROBING",
+                    tone: model.sysInfo.metal4Ready ? .ok : .sky
+                )
+                hookCard(
+                    title: "Hardware Temper Profile",
+                    desc: model.sysInfo.temperId.isEmpty
+                        ? "Probing live Apple Silicon Temper profile via forge.temper.v1…"
+                        : "\(model.sysInfo.temperId) · \(model.sysInfo.chipName) · \(model.sysInfo.maxTexDim2D)px · \(model.sysInfo.maxTileKiB) KiB SRAM (configure overrides in 08 Developer).",
+                    badge: model.sysInfo.temperIsOverridden ? "OVERRIDE" : (model.sysInfo.temperId.isEmpty ? "PROBING" : "ACTIVE"),
+                    tone: model.sysInfo.temperIsOverridden ? .warn : .ok
+                )
+            }
+        }
+        .padding(14)
+        .background(BSTheme.bgPanel)
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+
+        // Dynamic Nibbler & Profiler HUD Hotkeys Card
+        BSHotkeysCard(model: model)
+    }
+
+    private func hookCard(title: String, desc: String, badge: String, tone: BSBadgeTone) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(BSTheme.textPrimary)
+                Text(desc)
+                    .font(.system(size: 12))
+                    .foregroundStyle(BSTheme.textSecondary)
+            }
+            Spacer()
+            BSStatusBadge(text: badge, tone: tone)
+        }
+        .padding(12)
+        .background(BSTheme.bgCanvas)
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+    }
+}
+
+// MARK: - TAB 05: SHELVES & CASTS (USER-INSTALLED IN APP DATA ROOT)
+
+internal struct BSShelvesTab: View {
+    @ObservedObject var model: BSAppModel
+    @State private var shelfDropTargeted: Bool = false
+    @State private var castDropTargeted: Bool = false
+
+    var body: some View {
+        BSSectionHeader(kicker: "Declarative App Data Layers", title: "Shelves (\(model.shelves.count)) & Casts (\(model.casts.count))") {
+            HStack(spacing: 8) {
+                Button("Rescan") {
+                    model.reloadShelves()
+                    model.reloadCasts()
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                Button("Reveal Shelves Folder") {
+                    model.openShelvesFolder()
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                Button("+ Import Shelf…") {
+                    model.promptImportShelfPanel()
+                }
+                .buttonStyle(BSButtonStyle(kind: .primary))
+            }
+        }
+
+        // Official GitHub Shelves & Casts Catalog
+        BSMasterlistShelvesAndCastsSection(model: model)
+
+        // Shelves Drag-and-Drop Drop Zone
+        VStack(spacing: 6) {
+            Text("Drop a Shelf Folder (containing shelf.conf) Here to Install")
+                .font(.system(size: 13.5, weight: .bold))
+                .foregroundStyle(shelfDropTargeted ? BSTheme.iceBright : BSTheme.textPrimary)
+            Text("Empty by default. Installed into \(model.shelvesDir) without modifying sealed Blacksmith.app.")
+                .font(.system(size: 12))
+                .foregroundStyle(BSTheme.textSecondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(16)
+        .background(shelfDropTargeted ? BSTheme.bgRowSelected : BSTheme.bgElevated)
+        .overlay(
+            RoundedRectangle(cornerRadius: BSTheme.radiusMd)
+                .stroke(shelfDropTargeted ? BSTheme.sky : BSTheme.borderDefault, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        .onDrop(of: [UTType.fileURL], isTargeted: $shelfDropTargeted) { providers in
+            guard !providers.isEmpty else { return false }
+            for provider in providers {
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    var url: URL? = nil
+                    if let data = item as? Data {
+                        url = URL(dataRepresentation: data, relativeTo: nil)
+                    } else if let direct = item as? URL {
+                        url = direct
+                    }
+                    guard let path = url?.path else { return }
+                    Task { @MainActor in
+                        model.installShelfFromPath(path)
+                    }
+                }
+            }
+            return true
+        }
+
+        if model.shelves.isEmpty {
+            Text("No Shelves installed yet in \(model.shelvesDir). Drag a Shelf folder above, click + Import Shelf…, or install Wine 11.23 + FEX in 04 Runtimes.")
+                .font(.system(size: 12.5))
+                .foregroundStyle(BSTheme.textSecondary)
+                .frame(maxWidth: .infinity)
+                .padding(20)
+                .background(BSTheme.bgPanel)
+                .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        } else {
+            VStack(spacing: 8) {
+                ForEach(model.shelves) { s in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                Text(s.title)
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(BSTheme.textPrimary)
+                                BSMonoPill(text: s.kind.uppercased())
+                                if !s.version.isEmpty { BSMonoPill(text: "v\(s.version)") }
+                                BSStatusBadge(text: "INSTALLED", tone: .ok)
+                                if s.hasSha256 {
+                                    BSStatusBadge(text: "SHA-256", tone: .ok)
+                                }
+                            }
+                            Text("ID: \(s.id) · ABI: \(s.abi.isEmpty ? "any" : s.abi)")
+                                .font(.system(size: 12))
+                                .foregroundStyle(BSTheme.textSecondary)
+                            if model.techDetails {
+                                Text(s.path)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(BSTheme.textMuted)
+                            }
+                        }
+                        Spacer()
+                        Button("Reveal") {
+                            NSWorkspace.shared.selectFile(s.path, inFileViewerRootedAtPath: "")
+                        }
+                        .buttonStyle(BSButtonStyle(kind: .secondary))
+                        Button("Remove") {
+                            model.removeShelf(s)
+                        }
+                        .buttonStyle(BSButtonStyle(kind: .danger))
+                    }
+                    .padding(12)
+                    .background(BSTheme.bgPanel)
+                    .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+                }
+            }
+        }
+
+        // Scene Casts (`*.bsmith`) Section
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("OPTIONAL ANVIL SCENE CASTS (*.BSMITH)")
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(BSTheme.sky)
+                    Text("Installed Casts (\(model.casts.count))")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(BSTheme.textPrimary)
+                }
+                Spacer()
+                Button("Reveal Casts Folder") { model.openCastsFolder() }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+                Button("+ Import Cast…") { model.promptImportCastPanel() }
+                    .buttonStyle(BSButtonStyle(kind: .primary))
+            }
+
+            VStack(spacing: 6) {
+                Text("Drop a .bsmith Scene Cast Here (e.g. vol.bsmith)")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(castDropTargeted ? BSTheme.iceBright : BSTheme.textPrimary)
+                Text("Verified as a 64-bit Mach-O .bsmith library, ad-hoc signed, and installed into \(model.castsDir).")
+                    .font(.system(size: 12))
+                    .foregroundStyle(BSTheme.textSecondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(14)
+            .background(castDropTargeted ? BSTheme.bgRowSelected : BSTheme.bgCanvas)
+            .overlay(
+                RoundedRectangle(cornerRadius: BSTheme.radiusMd)
+                    .stroke(castDropTargeted ? BSTheme.sky : BSTheme.borderDefault, style: StrokeStyle(lineWidth: 1.4, dash: [6, 4]))
+            )
+            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+            .onDrop(of: [UTType.fileURL], isTargeted: $castDropTargeted) { providers in
+                guard !providers.isEmpty else { return false }
+                for provider in providers {
+                    provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                        var url: URL? = nil
+                        if let data = item as? Data {
+                            url = URL(dataRepresentation: data, relativeTo: nil)
+                        } else if let direct = item as? URL {
+                            url = direct
+                        }
+                        guard let path = url?.path else { return }
+                        Task { @MainActor in
+                            model.installCastFromPath(path)
+                        }
+                    }
+                }
+                return true
+            }
+
+            if model.casts.isEmpty {
+                Text("No scene Casts installed yet (empty by default). Drop a .bsmith Cast above or click + Import Cast….")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(BSTheme.textMuted)
+                    .padding(.vertical, 6)
+            } else {
+                ForEach(model.casts) { c in
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 8) {
+                                Text(c.filename)
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(BSTheme.textPrimary)
+                                BSMonoPill(text: c.stem)
+                                BSMonoPill(text: "\(max(1, c.byteSize / 1024)) KB", fg: BSTheme.textSecondary)
+                                BSStatusBadge(text: "INSTALLED", tone: .ok)
+                            }
+                            if model.techDetails {
+                                Text(c.fullPath)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(BSTheme.textMuted)
+                            }
+                        }
+                        Spacer()
+                        Button("Reveal") {
+                            NSWorkspace.shared.selectFile(c.fullPath, inFileViewerRootedAtPath: "")
+                        }
+                        .buttonStyle(BSButtonStyle(kind: .secondary))
+                        Button("Remove") {
+                            model.removeCast(c)
+                        }
+                        .buttonStyle(BSButtonStyle(kind: .danger))
+                    }
+                    .padding(12)
+                    .background(BSTheme.bgCanvas)
+                    .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+                }
+            }
+        }
+        .padding(14)
+        .background(BSTheme.bgPanel)
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+    }
+}
+
+// MARK: - TAB 06: GAME STORES
+
+internal struct BSStoresTab: View {
+    @ObservedObject var model: BSAppModel
+
+    private var hasNotProtonUpdate: Bool {
+        let latest = model.notprotonSetup.latestVersion
+        let cur = model.installerState.notprotonVersion
+        return !latest.isEmpty && !cur.isEmpty && latest != cur
+    }
+
+    var body: some View {
+        BSSectionHeader(kicker: "Storefront Connectors", title: "Game Stores") {
+            HStack(spacing: 8) {
+                Button(model.notprotonSetup.checkingLatest ? "Checking…" : "Check Latest NotProton") {
+                    model.checkLatestNotProtonVersion()
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                .disabled(model.notprotonSetup.checkingLatest || model.notprotonSetup.busy || !model.installerState.notprotonSetupReady)
+
+                Button("Re-check") {
+                    model.refreshInstallerStatus()
+                    model.reloadWineStatus()
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+            }
+        }
+
+        // Full-width Live Steam + NotProton Connector Card
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("STEAM PLAY COMPATIBILITY + BLACKSMITH INTERCEPT")
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(BSTheme.sky)
+                    Text("Steam (via NotProton Compatibility Hook)")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(BSTheme.textPrimary)
+                }
+                Spacer()
+                BSStatusBadge(
+                    text: model.installerState.steamDefaultIsBlacksmith && model.installerState.notprotonSteamHooked
+                        ? "INTERCEPT ACTIVE"
+                        : (model.installerState.notprotonSteamHooked ? "READY TO CONFIGURE" : "NOTPROTON SETUP NEEDED"),
+                    tone: (model.installerState.steamDefaultIsBlacksmith && model.installerState.notprotonSteamHooked) ? .ok : .warn
+                )
+            }
+
+            Text("NotProton (GPL-3.0) is pulled unmodified from github.com/NotProtonNot/NotProton on demand (zero GPL binaries bundled). NotProton unlocks Steam Play Compatibility Mode on macOS Steam, and Blacksmith registers compatibilitytools.d/notproton-blacksmith-c4 to intercept NotProton's calls straight into Blacksmith's Metal 4 Shopkeep runner.")
+                .font(.system(size: 12))
+                .foregroundStyle(BSTheme.textSecondary)
+
+            HStack(spacing: 6) {
+                BSStatusBadge(
+                    text: model.installerState.steamAppFound ? "✓ Steam.app" : "! Steam Missing",
+                    tone: model.installerState.steamAppFound ? .ok : .warn
+                )
+                BSStatusBadge(
+                    text: model.installerState.steamConfigFound ? "✓ config.vdf" : "! Launch Steam Once",
+                    tone: model.installerState.steamConfigFound ? .ok : .warn
+                )
+                BSStatusBadge(
+                    text: model.installerState.notprotonSteamHooked
+                        ? "✓ NotProton Hooked\(model.installerState.notprotonVersion.isEmpty ? "" : " v\(model.installerState.notprotonVersion)")"
+                        : (model.installerState.notprotonAppFound ? "! Open NotProton to Hook Steam" : "! NotProton Missing"),
+                    tone: model.installerState.notprotonSteamHooked ? .ok : .warn
+                )
+                if hasNotProtonUpdate {
+                    BSStatusBadge(text: "↑ v\(model.notprotonSetup.latestVersion) AVAILABLE", tone: .sky)
+                }
+                BSStatusBadge(
+                    text: model.installerState.notprotonBridgeReady ? "✓ Steamworks Bridge" : "○ Bridge Pending",
+                    tone: model.installerState.notprotonBridgeReady ? .ok : .muted
+                )
+                BSStatusBadge(
+                    text: model.wineStatus.bridgeSynced ? "✓ Wine 11.23 Ready" : "! Wine Not Set Up",
+                    tone: model.wineStatus.bridgeSynced ? .ok : .warn
+                )
+                if model.installerState.steamRunning {
+                    BSStatusBadge(text: "! STEAM RUNNING", tone: .warn)
+                }
+            }
+
+            if !model.notprotonSetup.status.isEmpty {
+                Text(model.notprotonSetup.status)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(BSTheme.ice)
+            }
+            if !model.installerMessage.isEmpty {
+                Text(model.installerMessage)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(BSTheme.statusWarn)
+            }
+
+            HStack(spacing: 8) {
+                if !model.installerState.steamAppFound {
+                    Button("Download Steam…") { model.openSteamDownloadPage() }
+                        .buttonStyle(BSButtonStyle(kind: .primary))
+                } else if !model.installerState.steamConfigFound {
+                    Button("Launch Steam Once") { model.openSteamApp() }
+                        .buttonStyle(BSButtonStyle(kind: .secondary))
+                }
+
+                if model.notprotonSetup.busy {
+                    Button("Cancel Download") { model.cancelNotProtonSetupIfRunning() }
+                        .buttonStyle(BSButtonStyle(kind: .danger))
+                } else {
+                    let pullTitle: String = hasNotProtonUpdate
+                        ? "Update NotProton → v\(model.notprotonSetup.latestVersion)"
+                        : (model.installerState.notprotonAppFound ? "Pull Latest NotProton" : "Download Latest NotProton")
+                    Button(pullTitle) {
+                        model.startNotProtonDownload(openAfter: true)
+                    }
+                    .buttonStyle(BSButtonStyle(kind: (!model.installerState.notprotonAppFound || hasNotProtonUpdate) ? .primary : .secondary))
+                    .disabled(!model.installerState.notprotonSetupReady)
+                }
+
+                if model.installerState.notprotonAppFound {
+                    Button("Open NotProton") { model.openNotProtonApp() }
+                        .buttonStyle(BSButtonStyle(kind: !model.installerState.notprotonSteamHooked ? .primary : .secondary))
+                }
+
+                if !model.wineStatus.bridgeSynced {
+                    Button("Setup Wine 11.23 →") { model.activeTab = .runtimes }
+                        .buttonStyle(BSButtonStyle(kind: .secondary))
+                }
+
+                Spacer()
+
+                if model.installerState.steamDefaultIsBlacksmith {
+                    Button("Restore Prior Default") {
+                        model.requestUninstallBlacksmith()
+                    }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+                    .disabled(model.installerBusy)
+                } else {
+                    Button("Configure Steam Default") {
+                        model.requestInstallBlacksmith()
+                    }
+                    .buttonStyle(BSButtonStyle(kind: model.installerState.notprotonSteamHooked ? .primary : .secondary))
+                    .disabled(model.installerBusy || !model.installerState.steamConfigFound || !model.installerState.notprotonSteamHooked)
+                }
+            }
+
+            if model.notprotonSetup.busy || !model.notprotonSetup.log.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("NOTPROTON SETUP LOG")
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(BSTheme.textMuted)
+                        Spacer()
+                        Button("Copy Log") {
+                            model.copyToClipboard(model.notprotonSetup.log, toast: "Copied NotProton setup log")
+                        }
+                        .buttonStyle(BSButtonStyle(kind: .secondary))
+                        if !model.notprotonSetup.busy {
+                            Button("Clear") { model.notprotonSetup.log = "" }
+                                .buttonStyle(BSButtonStyle(kind: .secondary))
+                        }
+                    }
+                    ScrollView {
+                        Text(model.notprotonSetup.log)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(Color(red: 0xC7 / 255.0, green: 0xDC / 255.0, blue: 0xFA / 255.0))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                    }
+                    .frame(minHeight: 96, maxHeight: 190)
+                    .background(BSTheme.bgConsole)
+                    .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
+                }
+            }
+        }
+        .padding(14)
+        .background(BSTheme.bgPanel)
+        .overlay(alignment: .leading) {
+            Rectangle().fill(model.installerState.notprotonSteamHooked ? BSTheme.statusOk : BSTheme.sky).frame(width: 3)
+        }
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            plannedStoreCard("Epic Games Store", desc: "Planned Storefront Shelf for Epic Online Services & Unreal Engine titles.")
+            plannedStoreCard("EA App", desc: "Planned Storefront Shelf for Electronic Arts desktop client & background services.")
+            plannedStoreCard("Battle.net / Activision", desc: "Planned Storefront Shelf with Darwin-MSync threading integration.")
+            plannedStoreCard("GOG Galaxy", desc: "Planned Storefront Shelf for DRM-free library launches & cloud saves.")
+        }
+    }
+
+    private func plannedStoreCard(_ name: String, desc: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(name)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(BSTheme.textPrimary)
+                Spacer()
+                BSStatusBadge(text: "PLANNED SHELF", tone: .muted)
+            }
+            Text(desc)
+                .font(.system(size: 12))
+                .foregroundStyle(BSTheme.textSecondary)
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(BSTheme.bgPanel)
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        .opacity(0.76)
+    }
+}
+
+// MARK: - TAB 07: LOGS (.nibble ARCHIVES) & CACHE
+
+internal struct BSLogsAndCacheTab: View {
+    @ObservedObject var model: BSAppModel
+    @State private var onlyWithData: Bool = true
+    @State private var gameFilterQuery: String = ""
+
+    private var visibleGames: [BSGameRow] {
+        let q = gameFilterQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let base = onlyWithData
+            ? model.games.filter { $0.nibbleCount > 0 || $0.cacheFileCount > 0 }
+            : model.games
+        let pool = base.isEmpty ? model.games : base
+        if q.isEmpty { return pool }
+        return pool.filter { $0.name.lowercased().contains(q) }
+    }
+
+    private func gameSummaryLabel(_ g: BSGameRow) -> String {
+        let cacheMb = Double(g.cacheBytes) / 1048576.0
+        let cacheStr = cacheMb >= 0.1 ? String(format: "%.1f MB cache", cacheMb) : "\(g.cacheFileCount) cache"
+        return "\(g.name)  (\(g.nibbleCount) .nibble · \(cacheStr))"
+    }
+
+    private func stepGame(delta: Int) {
+        let list = visibleGames
+        guard !list.isEmpty else { return }
+        if let cur = model.activeGame, let idx = list.firstIndex(where: { $0.id == cur.id }) {
+            let next = (idx + delta + list.count) % list.count
+            model.selectGame(list[next].id)
+        } else if let first = list.first {
+            model.selectGame(first.id)
+        }
+    }
+
+    var body: some View {
+        let withDataCount = model.games.filter { $0.nibbleCount > 0 || $0.cacheFileCount > 0 }.count
+
+        BSSectionHeader(kicker: "Per-Game Diagnostics & Shader Cache", title: "Nibbler .nibble Archives & Cache") {
+            HStack(spacing: 4) {
+                Button("Nibbler Archives") { model.logsSubView = .nibbler }
+                    .buttonStyle(BSButtonStyle(kind: .filter(model.logsSubView == .nibbler)))
+                Button("Blacksmith Cache (\(model.cacheFiles.count))") { model.logsSubView = .cache }
+                    .buttonStyle(BSButtonStyle(kind: .filter(model.logsSubView == .cache)))
+            }
+        }
+        .onAppear {
+            model.reloadGames()
+        }
+
+        // Scalable Game Selector Command Bar (zero clipping for 1..256 games)
+        HStack(spacing: 10) {
+            if !model.games.isEmpty {
+                HStack(spacing: 6) {
+                    Text("GAME")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(BSTheme.textMuted)
+
+                    Menu {
+                        ForEach(visibleGames) { g in
+                            Button {
+                                model.selectGame(g.id)
+                            } label: {
+                                let mark = (model.activeGame?.id == g.id) ? "✓ " : ""
+                                Text("\(mark)\(gameSummaryLabel(g))")
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(model.activeGame?.name ?? "Select Game")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(BSTheme.iceBright)
+                                .lineLimit(1)
+                            if let cur = model.activeGame {
+                                BSMonoPill(text: "\(cur.nibbleCount) .nibble")
+                                if cur.cacheBytes > 0 {
+                                    BSMonoPill(text: String(format: "%.1f MB", Double(cur.cacheBytes) / 1048576.0), fg: BSTheme.sky)
+                                }
+                            }
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(BSTheme.sky)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(BSTheme.bgElevated)
+                        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.sky, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+
+                    Button("‹") { stepGame(delta: -1) }
+                        .buttonStyle(BSButtonStyle(kind: .icon))
+                        .disabled(visibleGames.count <= 1)
+                    Button("›") { stepGame(delta: 1) }
+                        .buttonStyle(BSButtonStyle(kind: .icon))
+                        .disabled(visibleGames.count <= 1)
+                }
+
+                if model.games.count > 6 {
+                    TextField("Filter games…", text: $gameFilterQuery)
+                        .textFieldStyle(.plain)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .frame(width: 150)
+                        .background(BSTheme.bgElevated)
+                        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+                }
+
+                if withDataCount > 0 && withDataCount < model.games.count {
+                    HStack(spacing: 4) {
+                        Button("With Data (\(withDataCount))") {
+                            onlyWithData = true
+                            if let cur = model.activeGame, cur.nibbleCount == 0 && cur.cacheFileCount == 0,
+                               let first = visibleGames.first {
+                                model.selectGame(first.id)
+                            }
+                        }
+                        .buttonStyle(BSButtonStyle(kind: .filter(onlyWithData)))
+                        Button("All (\(model.games.count))") { onlyWithData = false }
+                            .buttonStyle(BSButtonStyle(kind: .filter(!onlyWithData)))
+                    }
+                }
+            }
+
+            Spacer(minLength: 6)
+
+            Button("↻ Refresh") {
+                model.refreshLogsAndCache()
+            }
+            .buttonStyle(BSButtonStyle(kind: .secondary))
+
+            Button("+ Add Game Folder…") {
+                model.promptAddGameFolder()
+            }
+            .buttonStyle(BSButtonStyle(kind: .secondary))
+        }
+
+        if let game = model.activeGame {
+            // Game Folder Header Bar
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(game.blacksmithDir)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(BSTheme.ice)
+                        .lineLimit(1)
+                    HStack(spacing: 14) {
+                        Text("Nibbler Archives: \(game.nibbleCount) (\(String(format: "%.2f", Double(game.nibbleBytes) / 1048576.0)) MB)")
+                        Text("Cache Files: \(game.cacheFileCount) (\(String(format: "%.1f", Double(game.cacheBytes) / 1048576.0)) MB)")
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(BSTheme.textSecondary)
+                }
+                Spacer()
+                if model.logsLoading {
+                    BSStatusBadge(text: "LOADING…", tone: .sky)
+                }
+                if game.isCustom {
+                    Button("Remove Folder") {
+                        model.removeCustomGameFolder(game)
+                    }
+                    .buttonStyle(BSButtonStyle(kind: .danger))
+                }
+                Button("Reveal in Finder") {
+                    NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: game.blacksmithDir)
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                Button("Export Compat Snippet") {
+                    model.openCompatSnippetModal()
+                }
+                .buttonStyle(BSButtonStyle(kind: .primary))
+            }
+            .padding(14)
+            .background(BSTheme.bgElevated)
+            .overlay(alignment: .leading) { Rectangle().fill(BSTheme.sky).frame(width: 3) }
+            .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+
+            if model.logsSubView == .nibbler {
+                nibblerSubView
+            } else {
+                cacheSubView(game: game)
+            }
+        } else {
+            VStack(spacing: 10) {
+                Text("No Per-Game Blacksmith Folders Discovered Yet")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(BSTheme.textPrimary)
+                Text("Launch a game with Blacksmith (which creates <GameFolder>/Blacksmith/Nibbler/*.nibble) or click + Add Game Folder… to point directly at a game or capture directory.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(BSTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+                Button("+ Add Game Folder…") { model.promptAddGameFolder() }
+                    .buttonStyle(BSButtonStyle(kind: .primary))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(28)
+            .background(BSTheme.bgPanel)
+            .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        }
+    }
+
+    @ViewBuilder
+    private var nibblerSubView: some View {
+        let sevs = ["ALL", "INFO", "CONTRACT", "WARN", "ERR"]
+        let allFiltered = model.filteredLogLines
+        let visibleSlice = Array(allFiltered.prefix(model.logDisplayLimit))
+        let capHotkey = model.hotkeyDisplay(for: 4)
+        let frameHotkey = model.hotkeyDisplay(for: 5)
+
+        HStack(spacing: 8) {
+            if !model.nibbles.isEmpty {
+                Picker("Archive", selection: Binding(
+                    get: { model.selectedNibblePath ?? model.nibbles.first?.fullPath ?? "" },
+                    set: { if !$0.isEmpty { model.selectNibble($0) } }
+                )) {
+                    ForEach(model.nibbles) { nb in
+                        let kb = max(1, nb.byteSize / 1024)
+                        let frameTag = nb.frameCount > 0 ? " · \(nb.frameCount) frame(s)" : ""
+                        Text("\(nb.filename) (\(kb) KB\(frameTag))").tag(nb.fullPath)
+                    }
+                }
+                .id("\(model.activeGame?.blacksmithDir ?? ""):\(model.nibbles.count):\(model.activeGame?.nibbleBytes ?? 0):\(model.nibbles.first?.mtimeSec ?? 0):\(model.nibbles.first?.frameCount ?? 0)")
+                .labelsHidden()
+                .frame(maxWidth: 280)
+            }
+
+            if model.nibbleEntries.count > 1 {
+                Picker("Entry", selection: Binding(
+                    get: { model.selectedEntryName },
+                    set: { if !$0.isEmpty { model.selectNibbleEntry($0) } }
+                )) {
+                    ForEach(model.nibbleEntries) { ent in
+                        let kb = max(1, ent.rawBytes / 1024)
+                        Text("\(ent.name) (\(kb) KB)").tag(ent.name)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: 210)
+            }
+
+            ForEach(sevs, id: \.self) { sv in
+                Button(sv) { model.logSeverityFilter = sv }
+                    .buttonStyle(BSButtonStyle(kind: .filter(model.logSeverityFilter == sv)))
+            }
+
+            Spacer(minLength: 6)
+
+            TextField("Filter log entries…", text: $model.logSearch)
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .frame(width: 170)
+                .background(BSTheme.bgElevated)
+                .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+
+            Button("Copy Log") {
+                let txt = allFiltered.map(\.text).joined(separator: "\n")
+                model.copyToClipboard(txt, toast: "Copied \(allFiltered.count) log lines to clipboard")
+            }
+            .buttonStyle(BSButtonStyle(kind: .secondary))
+            .disabled(allFiltered.isEmpty)
+
+            Button("Prune Old") {
+                model.pruneOldNibbles()
+            }
+            .buttonStyle(BSButtonStyle(kind: .danger))
+            .disabled(model.nibbles.count <= 1)
+        }
+
+        // Solid dark console viewport
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                if !model.activeBinaryEntryNote.isEmpty {
+                    Text(model.activeBinaryEntryNote)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(BSTheme.ice)
+                        .padding(16)
+                } else if visibleSlice.isEmpty {
+                    Text(model.nibbles.isEmpty
+                         ? "No .nibble archives or logs in this folder yet. Press \(capHotkey) or \(frameHotkey) in-game to capture a .nibble archive."
+                         : (model.logsLoading ? "Extracting archive in background…" : "No log lines match the active severity/search filter."))
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(BSTheme.textMuted)
+                        .padding(16)
+                } else {
+                    ForEach(visibleSlice) { ln in
+                        HStack(alignment: .top, spacing: 10) {
+                            Text(String(format: "%04d", ln.id))
+                                .foregroundStyle(BSTheme.textMuted)
+                                .frame(width: 42, alignment: .trailing)
+                            Text(ln.severity)
+                                .fontWeight(.bold)
+                                .foregroundStyle(colorForSeverity(ln.severity))
+                                .frame(width: 68, alignment: .leading)
+                            Text(ln.text)
+                                .foregroundStyle(Color(red: 0xC7 / 255.0, green: 0xDC / 255.0, blue: 0xFA / 255.0))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+            .padding(.vertical, 8)
+        }
+        .frame(minHeight: 280, maxHeight: 380)
+        .background(BSTheme.bgConsole)
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+
+        if allFiltered.count > visibleSlice.count {
+            HStack(spacing: 10) {
+                Text("Showing \(visibleSlice.count) of \(allFiltered.count) lines")
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(BSTheme.textSecondary)
+                Spacer()
+                Button("Load +2,000 Lines") {
+                    model.logDisplayLimit += 2000
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                Button("Show All (\(allFiltered.count))") {
+                    model.logDisplayLimit = allFiltered.count
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+            }
+        }
+    }
+
+    private func colorForSeverity(_ sev: String) -> Color {
+        switch sev {
+        case "ERR": return BSTheme.statusErr
+        case "WARN": return BSTheme.statusWarn
+        case "CONTRACT": return BSTheme.ice
+        default: return BSTheme.sky
+        }
+    }
+
+    @ViewBuilder
+    private func cacheSubView(game: BSGameRow) -> some View {
+        HStack(spacing: 8) {
+            Button(model.selectedCachePaths.count == model.cacheFiles.count && !model.cacheFiles.isEmpty ? "Deselect All" : "Select All") {
+                if model.selectedCachePaths.count == model.cacheFiles.count {
+                    model.selectedCachePaths.removeAll()
+                } else {
+                    model.selectedCachePaths = Set(model.cacheFiles.map(\.relPath))
+                }
+            }
+            .buttonStyle(BSButtonStyle(kind: .secondary))
+            .disabled(model.cacheFiles.isEmpty)
+
+            Button("Purge Selected (\(model.selectedCachePaths.count))") {
+                model.purgeSelectedCacheFiles()
+            }
+            .buttonStyle(BSButtonStyle(kind: .danger))
+            .disabled(model.selectedCachePaths.isEmpty)
+
+            Spacer()
+        }
+
+        VStack(spacing: 0) {
+            HStack {
+                Text("").frame(width: 28)
+                Text("RELATIVE PATH").frame(maxWidth: .infinity, alignment: .leading)
+                Text("CATEGORY").frame(width: 210, alignment: .leading)
+                Text("SIZE").frame(width: 90, alignment: .trailing)
+            }
+            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+            .foregroundStyle(BSTheme.textMuted)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(BSTheme.bgElevated)
+
+            if model.cacheFiles.isEmpty {
+                Text("No cache files present under \(game.blacksmithDir)/Cache/.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(BSTheme.textMuted)
+                    .padding(20)
+            } else {
+                ForEach(model.cacheFiles) { f in
+                    let isSel = model.selectedCachePaths.contains(f.relPath)
+                    HStack {
+                        BSCheckbox(checked: isSel) {
+                            if isSel { model.selectedCachePaths.remove(f.relPath) }
+                            else { model.selectedCachePaths.insert(f.relPath) }
+                        }
+                        .frame(width: 28)
+                        Text("Blacksmith/\(f.relPath)")
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(BSTheme.ice)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(f.category)
+                            .font(.system(size: 12))
+                            .foregroundStyle(BSTheme.textSecondary)
+                            .frame(width: 210, alignment: .leading)
+                        Text(formatBytes(f.byteSize))
+                            .font(.system(size: 12, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(BSTheme.textPrimary)
+                            .frame(width: 90, alignment: .trailing)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .overlay(alignment: .top) { Rectangle().fill(BSTheme.borderSubtle).frame(height: 1) }
+                }
+            }
+        }
+        .background(BSTheme.bgPanel)
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+    }
+
+    private func formatBytes(_ bytes: UInt64) -> String {
+        if bytes >= 1048576 {
+            return String(format: "%.1f MB", Double(bytes) / 1048576.0)
+        }
+        return String(format: "%llu KB", max(1, bytes / 1024))
+    }
+}

@@ -1,0 +1,321 @@
+/*
+ * BlacksmithApp/src/bs_app_modals.swift
+ * Solid opaque Enterprise modals for Blacksmith.app:
+ *   1. Real Headless Pre-Flight Launch Test Console (via blacksmith.bsmith)
+ *   2. About Blacksmith (live Apple Silicon / Metal 4 caps)
+ *   3. Export Sanitized Compatibility Report Snippet
+ */
+import SwiftUI
+
+internal struct BSModalOverlayHost: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        ZStack {
+            Color(red: 0x04 / 255.0, green: 0x09 / 255.0, blue: 0x12 / 255.0)
+                .opacity(0.78)
+                .ignoresSafeArea()
+                .onTapGesture {
+                    if !model.preflight.running { model.activeModal = .none }
+                }
+
+            switch model.activeModal {
+            case .preflight:
+                BSPreflightModal(model: model)
+            case .about:
+                BSAboutModal(model: model)
+            case .compatSnippet:
+                BSCompatSnippetModal(model: model)
+            case .scaffold:
+                BSScaffoldModal(model: model)
+            case .none:
+                EmptyView()
+            }
+        }
+    }
+}
+
+private struct BSPreflightModal: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            modalHeader(title: "Blacksmith Pre-Flight Launch Test") {
+                if !model.preflight.running { model.activeModal = .none }
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(headlineText)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(headlineColor)
+                    Spacer()
+                    if !model.preflight.running {
+                        BSStatusBadge(
+                            text: model.preflight.passed ? "PASSED" : "BLOCKED",
+                            tone: model.preflight.passed ? .ok : .err
+                        )
+                    }
+                }
+
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: BSTheme.radiusSm)
+                            .fill(BSTheme.bgCanvas)
+                            .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
+                        RoundedRectangle(cornerRadius: BSTheme.radiusSm)
+                            .fill(model.preflight.running ? BSTheme.sky : (model.preflight.passed ? BSTheme.statusOk : BSTheme.statusErr))
+                            .frame(width: geo.size.width * (model.preflight.running ? 0.55 : 1.0))
+                    }
+                }
+                .frame(height: 6)
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if model.preflight.running {
+                            Text("Booting headless blacksmith.bsmith (Bellows -> Core Metal 4 -> Forge -> Patrons)…")
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(BSTheme.sky)
+                        } else {
+                            ForEach(model.preflight.steps) { st in
+                                HStack(alignment: .top, spacing: 8) {
+                                    Text(String(format: "[%5.3fs]", Double(st.elapsedMs) / 1000.0))
+                                        .foregroundStyle(BSTheme.textMuted)
+                                    Text("[\(st.tag)]")
+                                        .foregroundStyle(BSTheme.sky)
+                                        .frame(width: 82, alignment: .leading)
+                                    Text(st.text)
+                                        .foregroundStyle(stepColor(st.severity))
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .font(.system(size: 11.5, design: .monospaced))
+                            }
+                        }
+                    }
+                    .padding(12)
+                }
+                .frame(height: 240)
+                .background(BSTheme.bgConsole)
+                .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
+            }
+            .padding(16)
+
+            HStack(spacing: 8) {
+                Spacer()
+                if !model.preflight.running && model.preflight.conflictCount > 0 {
+                    Button("Fix Order & Retry") {
+                        model.autoFixBootOrder()
+                        model.runPreflightTest()
+                    }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+                }
+                Button("Re-run") {
+                    model.runPreflightTest()
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                .disabled(model.preflight.running)
+
+                Button("Close") {
+                    model.activeModal = .none
+                }
+                .buttonStyle(BSButtonStyle(kind: .primary))
+                .disabled(model.preflight.running)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(BSTheme.bgCommand)
+            .overlay(alignment: .top) { Rectangle().fill(BSTheme.borderDefault).frame(height: 1) }
+        }
+        .frame(maxWidth: 660)
+        .background(BSTheme.bgPanel)
+        .overlay(alignment: .top) { Rectangle().fill(BSTheme.sky).frame(height: 2) }
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderPill, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        .shadow(color: .black.opacity(0.75), radius: 28, y: 12)
+    }
+
+    private var headlineText: String {
+        if model.preflight.running { return "Running live headless boot sequence via blacksmith.bsmith…" }
+        if model.preflight.passed {
+            return "Pre-Flight Passed — \(model.preflight.loadedPatrons) Patron(s), \(model.preflight.capCount) Forge Capabilities Verified."
+        }
+        return "Pre-Flight Halted — Resolve Boot Order Conflicts or Runtime Errors."
+    }
+
+    private var headlineColor: Color {
+        if model.preflight.running { return BSTheme.textPrimary }
+        return model.preflight.passed ? BSTheme.statusOk : BSTheme.statusErrText
+    }
+
+    private func stepColor(_ sev: UInt32) -> Color {
+        switch sev {
+        case 1: return BSTheme.statusOk
+        case 2: return BSTheme.statusWarn
+        case 3: return BSTheme.statusErr
+        default: return Color(red: 0xC7 / 255.0, green: 0xDC / 255.0, blue: 0xFA / 255.0)
+        }
+    }
+}
+
+private struct BSAboutModal: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            modalHeader(title: "About Blacksmith") { model.activeModal = .none }
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    BSAnvilMark(size: 48)
+                    VStack(alignment: .leading, spacing: 5) {
+                        BSBrandWordmark(height: 15)
+                        Text("App v\(model.appVersion) · Core v\(model.hostVersion) (ABI Gen \(model.hostAbiGen))")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(BSTheme.textSecondary)
+                    }
+                }
+                Text("It's basically DirectX meets RetroArch for MacOS drivers. :)")
+                    .font(.system(size: 13))
+                    .foregroundStyle(BSTheme.textSecondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Silicon: \(model.sysInfo.cpuBrand) (Apple\(model.sysInfo.gpuFamily) · \(model.sysInfo.ramGB) GB UMA)")
+                    Text("Host Library: @rpath/blacksmith.bsmith v\(model.hostVersion) (Zero Static .a Linkage)")
+                    Text("Spine: Smelter AIR · Anvil TBDR · Tongs Tier-2 Descriptors")
+                    Text("Limits: \(model.sysInfo.maxArgTexs) tex / \(model.sysInfo.maxArgBufs) buf / \(model.sysInfo.maxTileKiB) KiB Tile SRAM")
+                }
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(BSTheme.ice)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(BSTheme.bgMonoPill)
+                .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderPill, lineWidth: 1))
+            }
+            .padding(16)
+            HStack {
+                Spacer()
+                Button("OK") { model.activeModal = .none }
+                    .buttonStyle(BSButtonStyle(kind: .primary))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(BSTheme.bgCommand)
+            .overlay(alignment: .top) { Rectangle().fill(BSTheme.borderDefault).frame(height: 1) }
+        }
+        .frame(maxWidth: 460)
+        .background(BSTheme.bgPanel)
+        .overlay(alignment: .top) { Rectangle().fill(BSTheme.sky).frame(height: 2) }
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderPill, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        .shadow(color: .black.opacity(0.75), radius: 28, y: 12)
+    }
+}
+
+private struct BSCompatSnippetModal: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            modalHeader(title: "Export Compatibility Report Snippet") { model.activeModal = .none }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Sanitized hardware, ABI, and Patron boot-order telemetry ready to paste into a bug or compatibility report.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(BSTheme.textSecondary)
+                ScrollView {
+                    Text(model.compatSnippetText)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(Color(red: 0xC7 / 255.0, green: 0xDC / 255.0, blue: 0xFA / 255.0))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                }
+                .frame(height: 240)
+                .background(BSTheme.bgConsole)
+                .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
+            }
+            .padding(16)
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Close") { model.activeModal = .none }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+                Button("Copy Snippet") {
+                    model.copyToClipboard(model.compatSnippetText, toast: "Copied compatibility snippet to clipboard")
+                }
+                .buttonStyle(BSButtonStyle(kind: .primary))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(BSTheme.bgCommand)
+            .overlay(alignment: .top) { Rectangle().fill(BSTheme.borderDefault).frame(height: 1) }
+        }
+        .frame(maxWidth: 640)
+        .background(BSTheme.bgPanel)
+        .overlay(alignment: .top) { Rectangle().fill(BSTheme.sky).frame(height: 2) }
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderPill, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        .shadow(color: .black.opacity(0.75), radius: 28, y: 12)
+    }
+}
+
+private struct BSScaffoldModal: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            modalHeader(title: "Out-of-Tree Patron C23 Starter Template") { model.activeModal = .none }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Minimal Pure-C23 Patron entry point compiled strictly against \(model.sdkInfo.installPath) with sealed Mach-O symbol visibility (_bs_forge_plugin_get_abi_v1 only).")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(BSTheme.textSecondary)
+                ScrollView {
+                    Text(model.scaffoldTemplateText)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(Color(red: 0xC7 / 255.0, green: 0xDC / 255.0, blue: 0xFA / 255.0))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                }
+                .frame(height: 290)
+                .background(BSTheme.bgConsole)
+                .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
+            }
+            .padding(16)
+            HStack(spacing: 8) {
+                Button("Save .c…") {
+                    model.saveScaffoldTemplatePanel()
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                Spacer()
+                Button("Close") { model.activeModal = .none }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+                Button("Copy Template") {
+                    model.copyToClipboard(model.scaffoldTemplateText, toast: "Copied Patron C23 starter template to clipboard")
+                }
+                .buttonStyle(BSButtonStyle(kind: .primary))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(BSTheme.bgCommand)
+            .overlay(alignment: .top) { Rectangle().fill(BSTheme.borderDefault).frame(height: 1) }
+        }
+        .frame(maxWidth: 680)
+        .background(BSTheme.bgPanel)
+        .overlay(alignment: .top) { Rectangle().fill(BSTheme.sky).frame(height: 2) }
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderPill, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        .shadow(color: .black.opacity(0.75), radius: 28, y: 12)
+    }
+}
+
+private func modalHeader(title: String, onClose: @escaping () -> Void) -> some View {
+    HStack {
+        Text(title)
+            .font(.system(size: 14, weight: .bold))
+            .foregroundStyle(BSTheme.textPrimary)
+        Spacer()
+        Button("✕", action: onClose)
+            .buttonStyle(BSButtonStyle(kind: .icon))
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
+    .background(BSTheme.bgElevated)
+    .overlay(alignment: .bottom) { Rectangle().fill(BSTheme.borderDefault).frame(height: 1) }
+}

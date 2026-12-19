@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""Blacksmith On-Demand Upstream Wine 11.23 + MIT FEX-Emu 2611.1 Provisioner.
+
+Downloads unmodified upstream Wine 11.23 from WineHQ (dl.winehq.org), applies
+Blacksmith's bundled wine-series.txt patches locally on the user's Mac, builds
+and packages BlacksmithWINE.app into <app-data-dir>/Runners/BlacksmithWINE.app
+with Blacksmith's bundled MIT FEX-Emu 2611.1 binaries, stages Blacksmith's
+runtime bridge overlay, and registers <app-data-dir>/Shelves/shelf_wine1123.
+
+ZERO bundled Wine binaries in Blacksmith.app; ZERO hardcoded user paths.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+WINE_VERSION = "11.23"
+WINE_UPSTREAM_URL = f"https://dl.winehq.org/wine/source/11.x/wine-{WINE_VERSION}.tar.xz"
+WINE_TARBALL_NAME = f"wine-{WINE_VERSION}.tar.xz"
+LLVM_MINGW_TAG = "20261117"
+LLVM_MINGW_NAME = f"llvm-mingw-{LLVM_MINGW_TAG}-ucrt-macos-universal"
+LLVM_MINGW_URL = (
+    f"https://github.com/mstorsjo/llvm-mingw/releases/download/"
+    f"{LLVM_MINGW_TAG}/{LLVM_MINGW_NAME}.tar.xz"
+)
+
+
+def log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def run_step(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> None:
+    log(f"+ {' '.join(cmd)}")
+    proc = subprocess.run(cmd, cwd=str(cwd) if cwd else None, env=env)
+    if proc.returncode != 0:
+        raise RuntimeError(f"Command failed (exit {proc.returncode}): {' '.join(cmd)}")
+
+
+def find_llvm_mingw_bin(explicit: Path | None, app_data: Path | None = None) -> Path | None:
+    candidates: list[Path] = []
+    if explicit:
+        candidates.append(explicit)
+        candidates.append(explicit / "bin")
+    env_dir = os.environ.get("BLACKSMITH_LLVM_MINGW_DIR", "")
+    if env_dir:
+        p = Path(env_dir)
+        candidates.extend([p, p / "bin"])
+    if app_data:
+        candidates.append(app_data / "Cache" / "wine-build" / "llvm-mingw" / "bin")
+    which = shutil.which("arm64ec-w64-mingw32-gcc")
+    if which:
+        candidates.append(Path(which).parent)
+    for base in (
+        Path("/opt/llvm-mingw/bin"),
+        Path("/opt/homebrew/opt/llvm-mingw/bin"),
+        Path("/usr/local/opt/llvm-mingw/bin"),
+    ):
+        candidates.append(base)
+    for c in candidates:
+        if (c / "arm64ec-w64-mingw32-gcc").is_file() and (c / "i686-w64-mingw32-gcc").is_file():
+            return c
+    return None
+
+
+def ensure_llvm_mingw_bin(work_root: Path, explicit: Path | None, app_data: Path) -> Path:
+    existing = find_llvm_mingw_bin(explicit, app_data)
+    if existing:
+        return existing
+    dest_dir = work_root / "llvm-mingw"
+    dest_bin = dest_dir / "bin"
+    if (dest_bin / "arm64ec-w64-mingw32-gcc").is_file() and (dest_bin / "i686-w64-mingw32-gcc").is_file():
+        return dest_bin
+    tarball = work_root / f"{LLVM_MINGW_NAME}.tar.xz"
+    if not tarball.is_file():
+        log(f"[0/5] Downloading official mstorsjo/llvm-mingw ({LLVM_MINGW_TAG} macOS universal)...")
+        tmp_tb = tarball.with_suffix(".xz.part")
+        run_step(["curl", "-fL", "--progress-bar", "-o", str(tmp_tb), LLVM_MINGW_URL])
+        tmp_tb.replace(tarball)
+    stage = work_root / ".llvm-mingw.stage"
+    if stage.exists():
+        shutil.rmtree(stage)
+    stage.mkdir(parents=True)
+    log(f"[0/5] Extracting {LLVM_MINGW_NAME} into {dest_dir}...")
+    run_step(["tar", "-xJf", str(tarball), "--strip-components=1", "-C", str(stage)])
+    if dest_dir.exists():
+        shutil.rmtree(dest_dir)
+    stage.replace(dest_dir)
+    if not (dest_bin / "arm64ec-w64-mingw32-gcc").is_file():
+        raise RuntimeError(f"Downloaded llvm-mingw missing arm64ec-w64-mingw32-gcc in {dest_bin}")
+    return dest_bin
+
+
+def check_prereqs(setup_dir: Path, llvm_mingw: Path | None, app_data: Path) -> tuple[bool, list[str], Path | None]:
+    missing: list[str] = []
+    for tool in ("clang", "curl", "tar", "patch", "make", "codesign"):
+        if not shutil.which(tool):
+            missing.append(f"Missing CLI tool: {tool} (install Xcode Command Line Tools: xcode-select --install)")
+    mingw_bin = find_llvm_mingw_bin(llvm_mingw, app_data)
+    series = setup_dir / "patches" / "wine-series.txt"
+    if not series.is_file():
+        missing.append(f"Missing patch series: {series}")
+    for fex_name in ("libwow64fex.dll", "libwow64fex.so", "libarm64ecfex.dll", "libarm64ecfex.so"):
+        if not (setup_dir / "fex" / fex_name).is_file():
+            missing.append(f"Missing MIT FEX binary: {setup_dir / 'fex' / fex_name}")
+    if not (setup_dir / "package_blacksmith_wine_app.py").is_file():
+        missing.append(f"Missing packager: {setup_dir / 'package_blacksmith_wine_app.py'}")
+    return (len(missing) == 0, missing, mingw_bin)
+
+
+def apply_bridge_and_shelf(app_data: Path, runtime_bin: Path, fex_dir: Path, wine_app: Path) -> None:
+    cx = wine_app / "Contents" / "SharedSupport" / "CrossOver"
+    wine_lib = cx / "lib" / "wine"
+    unix_dir = wine_lib / "aarch64-unix"
+    a64_win = wine_lib / "aarch64-windows"
+    i386_win = wine_lib / "i386-windows"
+    for d in (unix_dir, a64_win, i386_win):
+        d.mkdir(parents=True, exist_ok=True)
+
+    log("[Bridge] Staging Blacksmith runtime bridge + MIT FEX into BlacksmithWINE.app...")
+    copies = [
+        (runtime_bin / "bs_forge_ingress.so", unix_dir / "bs_forge_ingress.so"),
+        (runtime_bin / "blacksmith.bsmith", unix_dir / "blacksmith.bsmith"),
+        (runtime_bin / "drv" / "aarch64-unix" / "wineblacksmith.so", unix_dir / "wineblacksmith.so"),
+        (runtime_bin / "drv" / "aarch64-windows" / "wineblacksmith.drv", a64_win / "wineblacksmith.drv"),
+        (runtime_bin / "drv" / "i386-windows" / "wineblacksmith.drv", i386_win / "wineblacksmith.drv"),
+    ]
+    for src, dst in copies:
+        if src.is_file():
+            shutil.copy2(src, dst)
+    for sub, dst_dir in (("arm64ec", a64_win), ("i386", i386_win)):
+        sdir = runtime_bin / sub
+        if sdir.is_dir():
+            for item in sdir.iterdir():
+                if item.is_file():
+                    shutil.copy2(item, dst_dir / item.name)
+    for fn, dst_dir in (
+        ("libwow64fex.so", unix_dir),
+        ("libarm64ecfex.so", unix_dir),
+        ("libwow64fex.dll", a64_win),
+        ("libarm64ecfex.dll", a64_win),
+    ):
+        src = fex_dir / fn
+        if src.is_file():
+            shutil.copy2(src, dst_dir / fn)
+    if (fex_dir / "libwow64fex.dll").is_file():
+        shutil.copy2(fex_dir / "libwow64fex.dll", a64_win / "xtajit.dll")
+    if (fex_dir / "libarm64ecfex.dll").is_file():
+        shutil.copy2(fex_dir / "libarm64ecfex.dll", a64_win / "xtajit64.dll")
+
+    for macho in (unix_dir / "bs_forge_ingress.so", unix_dir / "blacksmith.bsmith",
+                  unix_dir / "wineblacksmith.so", unix_dir / "libwow64fex.so",
+                  unix_dir / "libarm64ecfex.so"):
+        if macho.is_file():
+            subprocess.run(["codesign", "--force", "--sign", "-", str(macho)], check=False)
+    subprocess.run(["codesign", "--force", "--sign", "-", str(wine_app)], check=False)
+
+    shelf_dir = app_data / "Shelves" / "shelf_wine1123"
+    shelf_dir.mkdir(parents=True, exist_ok=True)
+    shelf_conf = (
+        "# Blacksmith Managed Runner Shelf: Wine 11.23 + MIT FEX-Emu 2611.1\n"
+        "id = shelf_wine1123\n"
+        "title = Wine 11.23 + FEX-Emu 2611.1 (BlacksmithWINE)\n"
+        "family = wine\n"
+        "version = 11.23\n"
+        "kind = runner\n"
+        "default = 1\n"
+        "abi = x86,x64,guest_window\n"
+        "forbids_abi = arm64_x18,arm64ec_x18\n"
+        f"root = {cx}\n"
+        "loader = lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine\n"
+        "wineserver = bin/wineserver\n"
+    )
+    (shelf_dir / "shelf.conf").write_text(shelf_conf, encoding="utf-8")
+    log(f"[OK] Registered runner Shelf -> {shelf_dir / 'shelf.conf'}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--app-data-dir", type=Path, required=True)
+    ap.add_argument("--runtime-bin", type=Path, required=True)
+    ap.add_argument("--setup-dir", type=Path, default=Path(__file__).resolve().parent)
+    ap.add_argument("--llvm-mingw-dir", type=Path, default=None)
+    ap.add_argument("--tarball", type=Path, default=None)
+    ap.add_argument("--jobs", type=int, default=max(2, os.cpu_count() or 4))
+    ap.add_argument("--check-only", action="store_true")
+    ap.add_argument("--install-llvm-mingw-only", action="store_true")
+    args = ap.parse_args()
+
+    if args.install_llvm_mingw_only:
+        for tool in ("curl", "tar"):
+            if not shutil.which(tool):
+                log(f"[ERROR] Missing CLI tool: {tool}")
+                return 1
+        work_root = args.app_data_dir / "Cache" / "wine-build"
+        work_root.mkdir(parents=True, exist_ok=True)
+        mingw_bin = ensure_llvm_mingw_bin(work_root, args.llvm_mingw_dir, args.app_data_dir)
+        log(f"DONE: mstorsjo/llvm-mingw ({LLVM_MINGW_TAG}) ready at {mingw_bin}")
+        return 0
+
+    ok, missing, mingw_bin = check_prereqs(args.setup_dir, args.llvm_mingw_dir, args.app_data_dir)
+    if args.check_only:
+        if ok:
+            if mingw_bin:
+                log(f"OK: toolchain ready (llvm-mingw={mingw_bin})")
+            else:
+                log(f"OK: Xcode CLT + patches + MIT FEX ready (will auto-fetch mstorsjo/llvm-mingw {LLVM_MINGW_TAG} on setup)")
+            return 0
+        for m in missing:
+            log(f"MISSING: {m}")
+        return 1
+    if not ok:
+        for m in missing:
+            log(f"[ERROR] {m}")
+        return 1
+
+    work_root = args.app_data_dir / "Cache" / "wine-build"
+    work_root.mkdir(parents=True, exist_ok=True)
+    mingw_bin = ensure_llvm_mingw_bin(work_root, args.llvm_mingw_dir, args.app_data_dir)
+    tarball = args.tarball if args.tarball else (work_root / WINE_TARBALL_NAME)
+
+    if not tarball.is_file():
+        log(f"[1/5] Downloading upstream Wine {WINE_VERSION} from {WINE_UPSTREAM_URL}...")
+        tmp_tb = tarball.with_suffix(".xz.part")
+        run_step(["curl", "-fL", "--progress-bar", "-o", str(tmp_tb), WINE_UPSTREAM_URL])
+        tmp_tb.replace(tarball)
+    else:
+        log(f"[1/5] Using cached upstream Wine {WINE_VERSION} tarball: {tarball}")
+
+    # Wine's GNU Autoconf/Makefile build fails when srcdir, builddir, or PATH entries
+    # contain whitespace (e.g. "~/Library/Application Support/..."). Keep downloaded
+    # tarballs and llvm-mingw cached under app_data_dir, but run extraction, patching,
+    # configure, and make inside a space-free temporary workspace.
+    tmp_build_root = Path(tempfile.mkdtemp(prefix=f"bs-wine-{WINE_VERSION}-"))
+    try:
+        src_dir = tmp_build_root / f"wine-{WINE_VERSION}-src"
+        bld_dir = tmp_build_root / f"wine-{WINE_VERSION}-build"
+        src_dir.mkdir(parents=True)
+        bld_dir.mkdir(parents=True)
+
+        effective_mingw_bin = mingw_bin
+        if " " in str(mingw_bin):
+            mingw_link = tmp_build_root / "llvm-mingw"
+            mingw_link.symlink_to(mingw_bin.parent)
+            effective_mingw_bin = mingw_link / "bin"
+
+        log(f"[2/5] Extracting upstream Wine {WINE_VERSION} and applying Blacksmith patches...")
+        run_step(["tar", "-xJf", str(tarball), "--strip-components=1", "-C", str(src_dir)])
+
+        patches_dir = args.setup_dir / "patches"
+        series_lines = [
+            ln.strip()
+            for ln in (patches_dir / "wine-series.txt").read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")
+        ]
+        for idx, pname in enumerate(series_lines, 1):
+            pfile = patches_dir / pname
+            if not pfile.is_file():
+                raise RuntimeError(f"Missing patch listed in wine-series.txt: {pname}")
+            log(f"  patch [{idx}/{len(series_lines)}] {pname}")
+            with pfile.open("rb") as pf:
+                proc = subprocess.run(["patch", "-p1", "--batch", "--forward"], cwd=str(src_dir), stdin=pf)
+                if proc.returncode != 0:
+                    raise RuntimeError(f"Failed to apply patch {pname}")
+
+        env = os.environ.copy()
+        extra_bins = [str(effective_mingw_bin)]
+        for bison_bin in ("/opt/homebrew/opt/bison/bin", "/usr/local/opt/bison/bin"):
+            if Path(bison_bin).is_dir():
+                extra_bins.append(bison_bin)
+        extra_bins.extend(["/opt/homebrew/bin", "/usr/local/bin", env.get("PATH", "/usr/bin:/bin")])
+        env["PATH"] = ":".join(extra_bins)
+        pkg_paths = [p for p in ("/opt/homebrew/lib/pkgconfig", "/usr/local/lib/pkgconfig") if Path(p).is_dir()]
+        if pkg_paths:
+            prev_pc = env.get("PKG_CONFIG_PATH", "")
+            env["PKG_CONFIG_PATH"] = ":".join(pkg_paths + ([prev_pc] if prev_pc else []))
+        if Path("/opt/homebrew/include").is_dir():
+            env["CPPFLAGS"] = f"-I/opt/homebrew/include {env.get('CPPFLAGS', '')}".strip()
+            env["LDFLAGS"] = f"-L/opt/homebrew/lib {env.get('LDFLAGS', '')}".strip()
+
+        log(f"[3/5] Configuring and compiling Wine {WINE_VERSION} (ARM64 + ARM64EC + WoW64, -j{args.jobs})...")
+        run_step(
+            [
+                str(src_dir / "configure"),
+                "--enable-archs=aarch64,arm64ec,i386",
+                "--prefix=/usr/local",
+                "--disable-tests",
+                "aarch64_CC=aarch64-w64-mingw32-gcc",
+                "arm64ec_CC=arm64ec-w64-mingw32-gcc",
+                "i386_CC=i686-w64-mingw32-gcc",
+                "x86_64_CC=x86_64-w64-mingw32-gcc",
+            ],
+            cwd=bld_dir,
+            env=env,
+        )
+        run_step(["make", f"-j{args.jobs}"], cwd=bld_dir, env=env)
+
+        runners_dir = args.app_data_dir / "Runners"
+        runners_dir.mkdir(parents=True, exist_ok=True)
+        out_app = runners_dir / "BlacksmithWINE.app"
+        fex_dir = args.setup_dir / "fex"
+
+        log(f"[4/5] Packaging {out_app} with bundled MIT FEX-Emu 2611.1...")
+        run_step(
+            [
+                sys.executable,
+                str(args.setup_dir / "package_blacksmith_wine_app.py"),
+                "--wine-build", str(bld_dir),
+                "--toolchain-bin", str(effective_mingw_bin),
+                "--fex-dll", str(fex_dir / "libwow64fex.dll"),
+                "--fex-so", str(fex_dir / "libwow64fex.so"),
+                "--fex64-dll", str(fex_dir / "libarm64ecfex.dll"),
+                "--fex64-so", str(fex_dir / "libarm64ecfex.so"),
+                "--output", str(out_app),
+            ],
+            env=env,
+        )
+
+        log("[5/5] Applying Blacksmith bridge overlay and registering runner Shelf...")
+        apply_bridge_and_shelf(args.app_data_dir, args.runtime_bin, fex_dir, out_app)
+    finally:
+        shutil.rmtree(tmp_build_root, ignore_errors=True)
+    log("DONE: Upstream Wine 11.23 + MIT FEX 2611.1 installed cleanly into Blacksmith.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        log(f"[FAIL] {exc}")
+        sys.exit(1)

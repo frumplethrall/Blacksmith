@@ -1,0 +1,128 @@
+diff -ruN a/dlls/ntdll/unix/guest_window.c b/dlls/ntdll/unix/guest_window.c
+--- a/dlls/ntdll/unix/guest_window.c	2026-12-01 00:27:17
++++ b/dlls/ntdll/unix/guest_window.c	2026-12-01 00:27:17
+@@ -19,6 +19,9 @@
+ #include "wine/asm.h"
+ #include "wine/guest_window.h"
+ #include "unix_private.h"
++#ifdef __APPLE__
++# include <os/arch/arm64.h>
++#endif
+ 
+ #if defined(__APPLE__) && defined(__aarch64__)
+ /* 512 GB: above macOS's reserved low memory, its shared region and its GPU range */
+@@ -100,5 +103,21 @@
+                    "ldr x10, [x10, x16, lsl #3]\n\t" /* the thread's data */
+                    "ldr x10, [x10]\n\t"              /* its first field, the thread block */
+                    "ret" )
++
++#endif
++
++#ifdef __APPLE__
++
++/***********************************************************************
++ *           guest_window_x18_abi
++ *
++ * Wine's only route to macOS's custom x18 mode. This build (with a guest window, no Apple entitlement) never uses
++ * x18, and macOS aborts a switch to the mode it is already in, so here the mode is left alone.
++ */
++void guest_window_x18_abi( BOOL enable )
++{
++    if (guest_window_active()) return;
++    os_set_custom_x18_abi_enabled( enable );
++}
+ 
+ #endif
+diff -ruN a/dlls/ntdll/unix/signal_arm64.c b/dlls/ntdll/unix/signal_arm64.c
+--- a/dlls/ntdll/unix/signal_arm64.c	2026-12-01 00:27:17
++++ b/dlls/ntdll/unix/signal_arm64.c	2026-12-01 00:27:17
+@@ -317,7 +317,7 @@
+     /* If enabled, disable the custom x18 ABI and set the low bit of uc_link for later reference. */
+     if (os_custom_x18_abi_enabled())
+     {
+-        os_set_custom_x18_abi_enabled( false );
++        guest_window_x18_abi( false );
+         sigcontext->uc_link = (void *)((uintptr_t)sigcontext->uc_link | 0x1);
+     }
+ #endif
+@@ -334,13 +334,13 @@
+     if (!is_inside_signal_stack( data, (void *)SP_sig(sigcontext )) &&
+         !is_inside_syscall( data, SP_sig(sigcontext )))
+     {
+-        os_set_custom_x18_abi_enabled( true );
++        guest_window_x18_abi( true );
+     }
+     else
+     {
+         /* Could be returning to PE or not: restore the x18 ABI state from when the signal was raised. */
+         if ((uintptr_t)sigcontext->uc_link & 0x1)
+-            os_set_custom_x18_abi_enabled( true );
++            guest_window_x18_abi( true );
+     }
+     sigcontext->uc_link = (void *)((uintptr_t)sigcontext->uc_link & ~0x1);
+ #endif
+@@ -994,7 +994,7 @@
+                    "mov x21, x3\n\t"
+                    "mov x22, x4\n\t"
+                    "mov x0, #1\n\t"
+-                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
++                   "bl " __ASM_NAME("guest_window_x18_abi") "\n\t"
+                    "mov x4,  x22\n\t"
+                    "mov x3,  x21\n\t"
+                    "mov x0,  x20\n\t"
+@@ -1720,7 +1720,7 @@
+ void syscall_dispatcher_return_slowpath(void)
+ {
+ #ifdef __APPLE__
+-    os_set_custom_x18_abi_enabled( false );
++    guest_window_x18_abi( false );
+ #endif
+     raise( SIGUSR2 );
+ }
+@@ -1899,7 +1899,7 @@
+                    "stp x6, x7, [sp, #0x30]\n\t"
+                    "str x8,     [sp, #0x40]\n\t"
+                    "mov x0, xzr\n\t"
+-                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
++                   "bl " __ASM_NAME("guest_window_x18_abi") "\n\t"
+                    "ldp x2, x3, [sp, #0x10]\n\t"
+                    "ldp x4, x5, [sp, #0x20]\n\t"
+                    "ldp x6, x7, [sp, #0x30]\n\t"
+@@ -1935,7 +1935,7 @@
+ #ifdef __APPLE__
+                    "mov x21, x0\n\t"
+                    "mov x0, #1\n\t"
+-                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
++                   "bl " __ASM_NAME("guest_window_x18_abi") "\n\t"
+                    "mov x0, x21\n\t"
+ #endif
+                    "ldr w16, [sp, #0x10c]\n\t"  /* frame->restore_flags */
+@@ -2075,7 +2075,7 @@
+                    "mov x20, x0\n\t"
+                    "mov x21, x16\n\t"
+                    "mov x0, xzr\n\t"
+-                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
++                   "bl " __ASM_NAME("guest_window_x18_abi") "\n\t"
+                    "mov x16, x21\n\t"
+                    "mov x0,  x20\n\t"
+ #endif
+@@ -2086,7 +2086,7 @@
+ #ifdef __APPLE__
+                    "mov x20, x0\n\t"
+                    "mov x0, #1\n\t"
+-                   "bl " __ASM_NAME("os_set_custom_x18_abi_enabled") "\n\t"
++                   "bl " __ASM_NAME("guest_window_x18_abi") "\n\t"
+                    "mov x0,  x20\n\t"
+                    "ldp x20, x21, [sp, #0xa0]\n\t"
+ #endif
+diff -ruN a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+--- a/dlls/ntdll/unix/unix_private.h	2026-12-01 00:27:17
++++ b/dlls/ntdll/unix/unix_private.h	2026-12-01 00:27:17
+@@ -237,6 +237,7 @@
+ extern void *guest_window_ptr( ULONG guest );
+ extern BOOL guest_window_active(void);
+ extern void *guest_window_info_page(void);
++extern void guest_window_x18_abi( BOOL enable );
+ extern ULONG process_cookie;
+ 
+ extern void init_environment(void);

@@ -1,0 +1,99 @@
+--- a/include/wine/guest_window.h
++++ b/include/wine/guest_window.h
+@@ -14,6 +14,18 @@
+ #define WINE_GUEST_WINDOW_STR(x) WINE_GUEST_WINDOW_STR2(x)
+ #define WINE_GUEST_WINDOW_INFO_PAGE_ASM WINE_GUEST_WINDOW_STR(WINE_GUEST_WINDOW_INFO_PAGE)
+ 
++/* Inline ARM64 assembly: load the current thread's TEB into out_x using tmp_x/tmp_w as scratch.
++ * Must be inlined inside __wine_syscall_dispatcher and __wine_unix_call_dispatcher (never reached
++ * via `bl`) so PC stays inside [dispatcher, dispatcher_kernel_stack) and x30 (LR) stays untouched
++ * if SIGUSR1 arrives before switching off the guest stack. Leaves NZCV untouched. */
++#define WINE_GUEST_WINDOW_LOAD_TEB_ASM(out_x, tmp_x, tmp_w) \
++    "mrs " out_x ", tpidrro_el0\n\t" \
++    "and " out_x ", " out_x ", #0xfffffffffffffff8\n\t" \
++    "mov " tmp_x ", #" WINE_GUEST_WINDOW_INFO_PAGE_ASM "\n\t" \
++    "ldr " tmp_w ", [" tmp_x "]\n\t" \
++    "ldr " out_x ", [" out_x ", " tmp_x ", lsl #3]\n\t" \
++    "ldr " out_x ", [" out_x "]\n\t"
++
+ /* Windows' shared user data page. 32-bit guest code keeps the Windows address (the emulator adds the window
+  * base); all other code (ARM64 Windows-side and native) reads the copy inside the window. */
+ #ifdef __i386__
+--- a/dlls/ntdll/unix/guest_window.c
++++ b/dlls/ntdll/unix/guest_window.c
+@@ -16,7 +16,6 @@
+ #include "windef.h"
+ #include "winternl.h"
+ #include "wine/server.h"
+-#include "wine/asm.h"
+ #include "wine/guest_window.h"
+ #include "unix_private.h"
+ #ifdef __APPLE__
+@@ -150,25 +149,6 @@
+     return window_base ? (void *)WINE_GUEST_WINDOW_INFO_PAGE : NULL;
+ }
+ 
+-#ifdef __aarch64__
+-
+-/***********************************************************************
+- *           guest_window_teb_from_slot
+- *
+- * For Wine's ARM64 assembly, which can't call C at a system call's entry: the thread block from the slot
+- * published on the info page, the same steps as dlls/ntdll/teb_slot.c. Returns it in x10; changes only x10 and x16.
+- */
+-__ASM_GLOBAL_FUNC( guest_window_teb_from_slot,
+-                   "mrs x10, tpidrro_el0\n\t"
+-                   "and x10, x10, #0xfffffffffffffff8\n\t"
+-                   "mov x16, #" WINE_GUEST_WINDOW_INFO_PAGE_ASM "\n\t"
+-                   "ldr w16, [x16]\n\t"              /* the slot number */
+-                   "ldr x10, [x10, x16, lsl #3]\n\t" /* the thread's data */
+-                   "ldr x10, [x10]\n\t"              /* its first field, the thread block */
+-                   "ret" )
+-
+-#endif
+-
+ #ifdef __APPLE__
+ 
+ /***********************************************************************
+--- a/dlls/ntdll/unix/signal_arm64.c
++++ b/dlls/ntdll/unix/signal_arm64.c
+@@ -59,6 +59,7 @@
+ #include "winnt.h"
+ #include "winternl.h"
+ #include "wine/asm.h"
++#include "wine/guest_window.h"
+ #include "unix_private.h"
+ #include "wine/debug.h"
+ 
+@@ -1836,9 +1837,7 @@
+  */
+ __ASM_GLOBAL_FUNC( __wine_syscall_dispatcher,
+                    "hint 34\n\t" /* bti c */
+-                   "mov x12, x30\n\t"
+-                   "bl " __ASM_NAME("guest_window_teb_from_slot") "\n\t"
+-                   "mov x30, x12\n\t"
++                   WINE_GUEST_WINDOW_LOAD_TEB_ASM( "x10", "x16", "w16" )
+                    "ldr x10, [x10, #0x378]\n\t" /* thread_data->syscall_frame */
+                    "stp x18, x19, [x10, #0x90]\n\t"
+                    "stp x20, x21, [x10, #0xa0]\n\t"
+@@ -1889,8 +1888,7 @@
+                    __ASM_CFI(".cfi_offset 28, -0x68\n\t")
+                    __ASM_LOCAL_LABEL("__wine_syscall_dispatcher_kernel_stack") ":\n\t"
+                    "mov x22, sp\n\t"
+-                   "bl " __ASM_NAME("guest_window_teb_from_slot") "\n\t"
+-                   "mov x24, x10\n\t"
++                   WINE_GUEST_WINDOW_LOAD_TEB_ASM( "x24", "x16", "w16" )
+                    __ASM_CFI_CFA_IS_AT2(x22, 0x98, 0x02) /* frame->syscall_cfa */
+ #ifdef __APPLE__
+                    "stp x0, x1, [sp, #-0x50]!\n\t"
+@@ -2032,9 +2030,7 @@
+  */
+ __ASM_GLOBAL_FUNC( __wine_unix_call_dispatcher,
+                    "hint 34\n\t" /* bti c */
+-                   "mov x12, x30\n\t"
+-                   "bl " __ASM_NAME("guest_window_teb_from_slot") "\n\t"
+-                   "mov x30, x12\n\t"
++                   WINE_GUEST_WINDOW_LOAD_TEB_ASM( "x10", "x16", "w16" )
+                    "ldr x10, [x10, #0x378]\n\t" /* thread_data->syscall_frame */
+                    "stp x18, x19, [x10, #0x90]\n\t"
+                    "stp x20, x21, [x10, #0xa0]\n\t"

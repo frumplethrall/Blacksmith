@@ -1,0 +1,9 @@
+/*
+ * BlacksmithApp/src/module.modulemap
+ * Clang module map exposing BlacksmithApp's sealed installer, Patron manager,
+ * and Blacksmith SDK Bellows C23 headers to Swift UI files inside src/.
+ */
+module BsAppC {
+    header "bs_app_swift_bridge.h"
+    export *
+}

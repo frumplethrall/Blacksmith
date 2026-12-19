@@ -1,0 +1,70 @@
+diff -ruN a/dlls/ntdll/unix/guest_window.c b/dlls/ntdll/unix/guest_window.c
+--- a/dlls/ntdll/unix/guest_window.c	2026-11-30 23:31:38
++++ b/dlls/ntdll/unix/guest_window.c	2026-11-30 23:31:38
+@@ -63,3 +63,14 @@
+ {
+     return window_base != 0;
+ }
++
++/***********************************************************************
++ *           guest_window_info_page
++ *
++ * A read-only page just above the window where Wine publishes values its ARM64 code reads without imports.
++ * NULL when this build has no window.
++ */
++void *guest_window_info_page(void)
++{
++    return window_base ? (void *)(window_base + window_size) : NULL;
++}
+diff -ruN a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+--- a/dlls/ntdll/unix/unix_private.h	2026-11-30 23:31:38
++++ b/dlls/ntdll/unix/unix_private.h	2026-11-30 23:31:38
+@@ -236,6 +236,7 @@
+ extern BOOL guest_window_bounds( void **start, void **end, void **usable_start, void **usable_end );
+ extern void *guest_window_ptr( ULONG guest );
+ extern BOOL guest_window_active(void);
++extern void *guest_window_info_page(void);
+ extern ULONG process_cookie;
+ 
+ extern void init_environment(void);
+diff -ruN a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+--- a/dlls/ntdll/unix/virtual.c	2026-11-30 23:31:38
++++ b/dlls/ntdll/unix/virtual.c	2026-11-30 23:31:38
+@@ -3996,6 +3996,29 @@
+ 
+ 
+ /***********************************************************************
++ *           map_guest_window_info_page
++ *
++ * Map the guest window's info page (unix/guest_window.c owns where) and publish the per-thread slot number
++ * there, read-only, for Wine's ARM64 code: without the Apple entitlement macOS clears x18, the slot it keeps.
++ */
++static void map_guest_window_info_page(void)
++{
++    struct file_view *view;
++    void *page = guest_window_info_page();
++
++    if (!page) return;
++    if (map_view( &view, page, page_size, 0, VPROT_READ | VPROT_WRITE | VPROT_COMMITTED, 0, 0, 0 ))
++    {
++        ERR( "wine: failed to map the guest window info page\n" );
++        exit(1);
++    }
++    *(ULONG *)page = thread_data_key;
++    set_vprot( view, page, page_size, VPROT_READ | VPROT_COMMITTED );
++    TRACE( "guest window info page %p, thread data slot %u\n", page, (unsigned int)thread_data_key );
++}
++
++
++/***********************************************************************
+  *           virtual_alloc_first_thread_data
+  */
+ struct thread_data *virtual_alloc_first_thread_data(void)
+@@ -4013,6 +4036,7 @@
+         ERR( "wine: failed to map the shared user data: %08x\n", status );
+         exit(1);
+     }
++    map_guest_window_info_page();
+ 
+     ptr = map_anon_area( size, PROT_READ | PROT_WRITE, granularity_mask );
+     assert( ptr != MAP_FAILED );

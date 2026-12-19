@@ -1,0 +1,204 @@
+diff --git a/dlls/winecoreaudio.drv/coreaudio.c b/dlls/winecoreaudio.drv/coreaudio.c
+index 163faff..6d3424d 100644
+--- a/dlls/winecoreaudio.drv/coreaudio.c
++++ b/dlls/winecoreaudio.drv/coreaudio.c
+@@ -67,6 +67,7 @@
+ #include "devpkey.h"
+ #include "wine/debug.h"
+ #include "wine/unixlib.h"
++#include "wine/guest_window.h"
+ 
+ #include "unixlib.h"
+ 
+@@ -2258,7 +2259,7 @@ static NTSTATUS unix_wow64_get_endpoint_ids(void *args)
+     struct get_endpoint_ids_params params =
+     {
+         .flow = params32->flow,
+-        .endpoints = ULongToPtr(params32->endpoints),
++        .endpoints = __wine_guest_ptr(params32->endpoints),
+         .size = params32->size
+     };
+     unix_get_endpoint_ids(&params);
+@@ -2287,16 +2288,16 @@ static NTSTATUS unix_wow64_create_stream(void *args)
+     } *params32 = args;
+     struct create_stream_params params =
+     {
+-        .name = ULongToPtr(params32->name),
+-        .device = ULongToPtr(params32->device),
++        .name = __wine_guest_ptr(params32->name),
++        .device = __wine_guest_ptr(params32->device),
+         .flow = params32->flow,
+         .share = params32->share,
+         .flags = params32->flags,
+         .duration = params32->duration,
+         .period = params32->period,
+-        .fmt = ULongToPtr(params32->fmt),
+-        .channel_count = ULongToPtr(params32->channel_count),
+-        .stream = ULongToPtr(params32->stream)
++        .fmt = __wine_guest_ptr(params32->fmt),
++        .channel_count = __wine_guest_ptr(params32->channel_count),
++        .stream = __wine_guest_ptr(params32->stream)
+     };
+     unix_create_stream(&params);
+     params32->result = params.result;
+@@ -2337,7 +2338,7 @@ static NTSTATUS unix_wow64_get_render_buffer(void *args)
+     };
+     unix_get_render_buffer(&params);
+     params32->result = params.result;
+-    *(unsigned int *)ULongToPtr(params32->data) = PtrToUlong(data);
++    *(unsigned int *)__wine_guest_ptr(params32->data) = PtrToUlong(data);
+     return STATUS_SUCCESS;
+ }
+ 
+@@ -2358,14 +2359,14 @@ static NTSTATUS unix_wow64_get_capture_buffer(void *args)
+     {
+         .stream = params32->stream,
+         .data = &data,
+-        .frames = ULongToPtr(params32->frames),
+-        .flags = ULongToPtr(params32->flags),
+-        .devpos = ULongToPtr(params32->devpos),
+-        .qpcpos = ULongToPtr(params32->qpcpos)
++        .frames = __wine_guest_ptr(params32->frames),
++        .flags = __wine_guest_ptr(params32->flags),
++        .devpos = __wine_guest_ptr(params32->devpos),
++        .qpcpos = __wine_guest_ptr(params32->qpcpos)
+     };
+     unix_get_capture_buffer(&params);
+     params32->result = params.result;
+-    *(unsigned int *)ULongToPtr(params32->data) = PtrToUlong(data);
++    *(unsigned int *)__wine_guest_ptr(params32->data) = PtrToUlong(data);
+     return STATUS_SUCCESS;
+ };
+ 
+@@ -2381,10 +2382,10 @@ static NTSTATUS unix_wow64_is_format_supported(void *args)
+     } *params32 = args;
+     struct is_format_supported_params params =
+     {
+-        .device = ULongToPtr(params32->device),
++        .device = __wine_guest_ptr(params32->device),
+         .flow = params32->flow,
+         .share = params32->share,
+-        .fmt_in = ULongToPtr(params32->fmt_in),
++        .fmt_in = __wine_guest_ptr(params32->fmt_in),
+     };
+     unix_is_format_supported(&params);
+     params32->result = params.result;
+@@ -2402,9 +2403,9 @@ static NTSTATUS unix_wow64_get_mix_format(void *args)
+     } *params32 = args;
+     struct get_mix_format_params params =
+     {
+-        .device = ULongToPtr(params32->device),
++        .device = __wine_guest_ptr(params32->device),
+         .flow = params32->flow,
+-        .fmt = ULongToPtr(params32->fmt)
++        .fmt = __wine_guest_ptr(params32->fmt)
+     };
+     unix_get_mix_format(&params);
+     params32->result = params.result;
+@@ -2423,10 +2424,10 @@ static NTSTATUS unix_wow64_get_device_period(void *args)
+     } *params32 = args;
+     struct get_device_period_params params =
+     {
+-        .device = ULongToPtr(params32->device),
++        .device = __wine_guest_ptr(params32->device),
+         .flow = params32->flow,
+-        .def_period = ULongToPtr(params32->def_period),
+-        .min_period = ULongToPtr(params32->min_period),
++        .def_period = __wine_guest_ptr(params32->def_period),
++        .min_period = __wine_guest_ptr(params32->min_period),
+     };
+     unix_get_device_period(&params);
+     params32->result = params.result;
+@@ -2444,7 +2445,7 @@ static NTSTATUS unix_wow64_get_buffer_size(void *args)
+     struct get_buffer_size_params params =
+     {
+         .stream = params32->stream,
+-        .frames = ULongToPtr(params32->frames)
++        .frames = __wine_guest_ptr(params32->frames)
+     };
+     unix_get_buffer_size(&params);
+     params32->result = params.result;
+@@ -2462,7 +2463,7 @@ static NTSTATUS unix_wow64_get_latency(void *args)
+     struct get_latency_params params =
+     {
+         .stream = params32->stream,
+-        .latency = ULongToPtr(params32->latency)
++        .latency = __wine_guest_ptr(params32->latency)
+     };
+     unix_get_latency(&params);
+     params32->result = params.result;
+@@ -2480,7 +2481,7 @@ static NTSTATUS unix_wow64_get_current_padding(void *args)
+     struct get_current_padding_params params =
+     {
+         .stream = params32->stream,
+-        .padding = ULongToPtr(params32->padding)
++        .padding = __wine_guest_ptr(params32->padding)
+     };
+     unix_get_current_padding(&params);
+     params32->result = params.result;
+@@ -2498,7 +2499,7 @@ static NTSTATUS unix_wow64_get_next_packet_size(void *args)
+     struct get_next_packet_size_params params =
+     {
+         .stream = params32->stream,
+-        .frames = ULongToPtr(params32->frames)
++        .frames = __wine_guest_ptr(params32->frames)
+     };
+     unix_get_next_packet_size(&params);
+     params32->result = params.result;
+@@ -2519,8 +2520,8 @@ static NTSTATUS unix_wow64_get_position(void *args)
+     {
+         .stream = params32->stream,
+         .device = params32->device,
+-        .pos = ULongToPtr(params32->pos),
+-        .qpctime = ULongToPtr(params32->qpctime)
++        .pos = __wine_guest_ptr(params32->pos),
++        .qpctime = __wine_guest_ptr(params32->qpctime)
+     };
+     unix_get_position(&params);
+     params32->result = params.result;
+@@ -2538,7 +2539,7 @@ static NTSTATUS unix_wow64_get_frequency(void *args)
+     struct get_frequency_params params =
+     {
+         .stream = params32->stream,
+-        .freq = ULongToPtr(params32->freq)
++        .freq = __wine_guest_ptr(params32->freq)
+     };
+     unix_get_frequency(&params);
+     params32->result = params.result;
+@@ -2558,8 +2559,8 @@ static NTSTATUS unix_wow64_set_volumes(void *args)
+     {
+         .stream = params32->stream,
+         .master_volume = params32->master_volume,
+-        .volumes = ULongToPtr(params32->volumes),
+-        .session_volumes = ULongToPtr(params32->session_volumes),
++        .volumes = __wine_guest_ptr(params32->volumes),
++        .session_volumes = __wine_guest_ptr(params32->session_volumes),
+     };
+     return unix_set_volumes(&params);
+ }
+@@ -2609,19 +2610,19 @@ static NTSTATUS unix_wow64_get_prop_value(void *args)
+     PROPVARIANT value;
+     struct get_prop_value_params params =
+     {
+-        .device = ULongToPtr(params32->device),
++        .device = __wine_guest_ptr(params32->device),
+         .flow = params32->flow,
+-        .guid = ULongToPtr(params32->guid),
+-        .prop = ULongToPtr(params32->prop),
++        .guid = __wine_guest_ptr(params32->guid),
++        .prop = __wine_guest_ptr(params32->prop),
+         .value = &value,
+-        .buffer = ULongToPtr(params32->buffer),
+-        .buffer_size = ULongToPtr(params32->buffer_size)
++        .buffer = __wine_guest_ptr(params32->buffer),
++        .buffer_size = __wine_guest_ptr(params32->buffer_size)
+     };
+     unix_get_prop_value(&params);
+     params32->result = params.result;
+     if (SUCCEEDED(params.result))
+     {
+-        value32 = UlongToPtr(params32->value);
++        value32 = __wine_guest_ptr(params32->value);
+         value32->vt = value.vt;
+         switch (value.vt)
+         {

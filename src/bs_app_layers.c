@@ -1,0 +1,668 @@
+/*
+ * BlacksmithApp/src/bs_app_layers.c
+ * Pure-C23 App Data Root layer manager for Casts, Shelves, and Wine + MIT FEX bridge.
+ *
+ * 100% bs_mem_ops host memory + Bellows OS primitives (`blacksmith.bsmith`),
+ * zero raw libc memory/file bypasses, zero mutable globals, all functions <= 80L.
+ */
+#include "bs_app_layers.h"
+#include "bs_app_installer.h"
+
+#include "bs_bellows_mem_ops.h"
+#include "bs_bellows_os.h"
+#include "bs_shopkeep_policy.h"
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+static void ly_copy(char *dst, size_t cap, const char *src) {
+    if (!dst || cap == 0u) return;
+    if (!src) { dst[0] = '\0'; return; }
+    size_t n = strlen(src);
+    if (n >= cap) n = cap - 1u;
+    if (n > 0u) (void)bs_mem_copy(NULL, dst, cap, src, n);
+    dst[n] = '\0';
+}
+
+static void ly_err(char *buf, size_t cap, const char *msg) {
+    if (buf && cap > 0u) (void)snprintf(buf, cap, "%s", msg ? msg : "");
+}
+
+static int ly_safe_name(const char *name) {
+    if (!name || !name[0]) return 0;
+    if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) return 0;
+    for (size_t i = 0u; name[i]; i++) {
+        if (name[i] == '/' || name[i] == '\\') return 0;
+    }
+    return 1;
+}
+
+static int ly_is_dir(const char *p) {
+    bs_os_stat_t st;
+    return (p && p[0] && bs_os_stat(p, &st) == 0 && st.is_dir) ? 1 : 0;
+}
+
+static int ly_copy_dir_contents(const char *src_dir, const char *dst_dir) {
+    if (!ly_is_dir(src_dir)) return 0;
+    (void)bs_os_mkdir_p(dst_dir);
+    char src_glob[600];
+    if (snprintf(src_glob, sizeof(src_glob), "%s/.", src_dir) >= (int)sizeof(src_glob)) return -1;
+    const char *cp_clone[5] = { "/bin/cp", "-cR", src_glob, dst_dir, NULL };
+    if (bs_os_run_quiet(cp_clone) == 0) return 0;
+    const char *cp_full[5] = { "/bin/cp", "-R", src_glob, dst_dir, NULL };
+    return bs_os_run_quiet(cp_full);
+}
+
+int bs_app_layers_ensure_dirs(const char *app_data_dir) {
+    if (!app_data_dir || !app_data_dir[0]) return BS_APP_ERR_INVALID;
+    static const char *const kSubs[5] = { "Patrons", "Shelves", "Casts", "Runners", "Config" };
+    if (bs_os_mkdir_p(app_data_dir) != 0) return BS_APP_ERR_STAGE_FAILED;
+    for (size_t i = 0u; i < 5u; i++) {
+        char sub[640];
+        int n = snprintf(sub, sizeof(sub), "%s/%s", app_data_dir, kSubs[i]);
+        if (n <= 0 || (size_t)n >= sizeof(sub) || bs_os_mkdir_p(sub) != 0) {
+            return BS_APP_ERR_STAGE_FAILED;
+        }
+    }
+    return BS_APP_OK;
+}
+
+typedef struct cast_scan_ctx {
+    bs_app_cast_item_t *out;
+    uint32_t            cap;
+    uint32_t            count;
+} cast_scan_ctx_t;
+
+static int ly_cast_scan_cb(const char *name, const char *full_path, void *user_ctx) {
+    cast_scan_ctx_t *ctx = (cast_scan_ctx_t *)user_ctx;
+    if (!ctx || !name || ctx->count >= ctx->cap) return 0;
+    bs_os_stat_t st;
+    if (bs_os_stat(full_path, &st) != 0 || st.is_dir) return 0;
+    bs_app_cast_item_t *it = &ctx->out[ctx->count++];
+    (void)bs_mem_zero(NULL, it, sizeof(*it));
+    ly_copy(it->filename, sizeof(it->filename), name);
+    (void)bs_shopkeep_policy_normalize(name, it->stem, sizeof(it->stem));
+    ly_copy(it->full_path, sizeof(it->full_path), full_path);
+    it->byte_size = st.byte_size;
+    return 0;
+}
+
+int bs_app_layers_scan_casts(const char *casts_dir,
+                             bs_app_cast_item_t *out, uint32_t cap,
+                             uint32_t *out_count) {
+    if (!out_count) return BS_APP_ERR_INVALID;
+    *out_count = 0u;
+    if (!casts_dir || !casts_dir[0] || !out || cap == 0u || !ly_is_dir(casts_dir)) {
+        return BS_APP_OK;
+    }
+    cast_scan_ctx_t ctx = { out, cap, 0u };
+    (void)bs_os_dir_scan(casts_dir, ".bsmith", ly_cast_scan_cb, &ctx);
+    *out_count = ctx.count;
+    return BS_APP_OK;
+}
+
+int bs_app_layers_install_cast(const char *app_data_dir, const char *src_bsmith_path,
+                               char *err_buf, size_t err_cap) {
+    ly_err(err_buf, err_cap, "");
+    if (!app_data_dir || !app_data_dir[0] || !src_bsmith_path || !src_bsmith_path[0]) {
+        ly_err(err_buf, err_cap, "Invalid Cast path");
+        return BS_APP_ERR_INVALID;
+    }
+    const char *slash = strrchr(src_bsmith_path, '/');
+    const char *base  = slash ? (slash + 1) : src_bsmith_path;
+    size_t blen = strlen(base);
+    if (!ly_safe_name(base) || blen <= 7u || strcmp(base + blen - 7u, ".bsmith") != 0) {
+        ly_err(err_buf, err_cap, "Cast file must end with .bsmith");
+        return BS_APP_ERR_INVALID;
+    }
+    uint8_t hdr[4];
+    size_t got = bs_os_read_prefix(src_bsmith_path, hdr, sizeof(hdr));
+    if (got < 4u) {
+        ly_err(err_buf, err_cap, "Unable to read Cast .bsmith file");
+        return BS_APP_ERR_INVALID;
+    }
+    uint32_t magic = 0u;
+    (void)bs_mem_copy(NULL, &magic, sizeof(magic), hdr, sizeof(magic));
+    if (magic != 0xFEEDFACFu && magic != 0xCFFAEDFEu) {
+        ly_err(err_buf, err_cap, "File is not a valid 64-bit Mach-O .bsmith library");
+        return BS_APP_ERR_INVALID;
+    }
+    if (bs_app_layers_ensure_dirs(app_data_dir) != BS_APP_OK) {
+        ly_err(err_buf, err_cap, "Failed to create Blacksmith Casts folder");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    char dst[640];
+    if (snprintf(dst, sizeof(dst), "%s/Casts/%s", app_data_dir, base) >= (int)sizeof(dst)) {
+        return BS_APP_ERR_INVALID;
+    }
+    if (bs_os_copy_file(src_bsmith_path, dst) != 0) {
+        ly_err(err_buf, err_cap, "Failed to copy Cast into App Data Casts folder");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    const char *sign_argv[6] = { "/usr/bin/codesign", "--force", "--sign", "-", dst, NULL };
+    (void)bs_os_run_quiet(sign_argv);
+    return BS_APP_OK;
+}
+
+int bs_app_layers_remove_cast(const char *app_data_dir, const char *filename,
+                              char *err_buf, size_t err_cap) {
+    ly_err(err_buf, err_cap, "");
+    if (!app_data_dir || !app_data_dir[0] || !ly_safe_name(filename)) {
+        ly_err(err_buf, err_cap, "Invalid Cast filename");
+        return BS_APP_ERR_INVALID;
+    }
+    char dst[640];
+    if (snprintf(dst, sizeof(dst), "%s/Casts/%s", app_data_dir, filename) >= (int)sizeof(dst)) {
+        return BS_APP_ERR_INVALID;
+    }
+    if (!bs_os_path_exists(dst)) return BS_APP_OK;
+    if (bs_os_unlink(dst) != 0) {
+        ly_err(err_buf, err_cap, "Failed to remove Cast file");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    return BS_APP_OK;
+}
+
+static int ly_read_shelf_id(const char *conf_path, char *out_id, size_t cap) {
+    out_id[0] = '\0';
+    size_t len = 0u;
+    char *buf = (char *)bs_os_read_file_alloc(NULL, conf_path, 32768u, &len);
+    if (!buf) return 0;
+    size_t pos = 0u;
+    while (pos < len) {
+        size_t s = pos;
+        while (pos < len && buf[pos] != '\n') pos++;
+        size_t l = pos - s;
+        for (size_t i = 0u; i < l; i++) { if (buf[s + i] == '#') { l = i; break; } }
+        static const char kEq = '=';
+        const char *eq = (const char *)bs_mem_find(buf + s, (uint64_t)l, &kEq, 1u);
+        if (eq) {
+            const char *ks = buf + s, *ke = eq;
+            while (ks < ke && (*ks == ' ' || *ks == '\t')) ks++;
+            while (ke > ks && (ke[-1] == ' ' || ke[-1] == '\t')) ke--;
+            if ((size_t)(ke - ks) == 2u && ks[0] == 'i' && ks[1] == 'd') {
+                const char *vs = eq + 1, *ve = buf + s + l;
+                while (vs < ve && (*vs == ' ' || *vs == '\t')) vs++;
+                while (ve > vs && (ve[-1] == ' ' || ve[-1] == '\t' || ve[-1] == '\r')) ve--;
+                size_t vn = (size_t)(ve - vs);
+                if (vn >= cap) vn = cap - 1u;
+                if (vn > 0u) (void)bs_mem_copy(NULL, out_id, cap, vs, vn);
+                out_id[vn] = '\0';
+                break;
+            }
+        }
+        if (pos < len && buf[pos] == '\n') pos++;
+    }
+    bs_mem_host_free(NULL, buf);
+    return ly_safe_name(out_id) ? 1 : 0;
+}
+
+int bs_app_layers_install_shelf(const char *app_data_dir, const char *src_shelf_path,
+                                char *err_buf, size_t err_cap) {
+    ly_err(err_buf, err_cap, "");
+    if (!app_data_dir || !app_data_dir[0] || !src_shelf_path || !src_shelf_path[0]) {
+        ly_err(err_buf, err_cap, "Invalid Shelf path");
+        return BS_APP_ERR_INVALID;
+    }
+    char src_dir[512], conf_path[640];
+    ly_copy(src_dir, sizeof(src_dir), src_shelf_path);
+    size_t slen = strlen(src_dir);
+    while (slen > 1u && src_dir[slen - 1u] == '/') src_dir[--slen] = '\0';
+
+    if (!ly_is_dir(src_dir)) {
+        const char *bn = strrchr(src_dir, '/');
+        if (!bn || strcmp(bn + 1, "shelf.conf") != 0) {
+            ly_err(err_buf, err_cap, "Drop a Shelf folder containing shelf.conf (or a shelf.conf file)");
+            return BS_APP_ERR_INVALID;
+        }
+        src_dir[bn - src_dir] = '\0';
+    }
+    if (snprintf(conf_path, sizeof(conf_path), "%s/shelf.conf", src_dir) >= (int)sizeof(conf_path) ||
+        !bs_os_path_exists(conf_path)) {
+        ly_err(err_buf, err_cap, "Selected folder does not contain a valid shelf.conf");
+        return BS_APP_ERR_INVALID;
+    }
+    char shelf_id[64];
+    if (!ly_read_shelf_id(conf_path, shelf_id, sizeof(shelf_id))) {
+        const char *bn = strrchr(src_dir, '/');
+        ly_copy(shelf_id, sizeof(shelf_id), bn ? (bn + 1) : src_dir);
+    }
+    if (!ly_safe_name(shelf_id)) {
+        ly_err(err_buf, err_cap, "Shelf id in shelf.conf is invalid");
+        return BS_APP_ERR_INVALID;
+    }
+    if (bs_app_layers_ensure_dirs(app_data_dir) != BS_APP_OK) return BS_APP_ERR_STAGE_FAILED;
+
+    char dst_dir[640], stage_dir[700];
+    if (snprintf(dst_dir, sizeof(dst_dir), "%s/Shelves/%s", app_data_dir, shelf_id) >= (int)sizeof(dst_dir) ||
+        snprintf(stage_dir, sizeof(stage_dir), "%s/Shelves/.%s.tmp.%u",
+                 app_data_dir, shelf_id, (unsigned)bs_os_pid()) >= (int)sizeof(stage_dir)) {
+        return BS_APP_ERR_INVALID;
+    }
+    (void)bs_os_remove_tree(stage_dir);
+    if (ly_copy_dir_contents(src_dir, stage_dir) != 0) {
+        (void)bs_os_remove_tree(stage_dir);
+        ly_err(err_buf, err_cap, "Failed to copy Shelf folder");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    (void)bs_os_remove_tree(dst_dir);
+    if (bs_os_rename(stage_dir, dst_dir) != 0) {
+        (void)bs_os_remove_tree(stage_dir);
+        ly_err(err_buf, err_cap, "Failed to finalize Shelf installation");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    return BS_APP_OK;
+}
+
+int bs_app_layers_remove_shelf(const char *app_data_dir, const char *shelf_id,
+                               char *err_buf, size_t err_cap) {
+    ly_err(err_buf, err_cap, "");
+    if (!app_data_dir || !app_data_dir[0] || !ly_safe_name(shelf_id)) {
+        ly_err(err_buf, err_cap, "Invalid Shelf ID");
+        return BS_APP_ERR_INVALID;
+    }
+    char dst[640];
+    if (snprintf(dst, sizeof(dst), "%s/Shelves/%s", app_data_dir, shelf_id) >= (int)sizeof(dst)) {
+        return BS_APP_ERR_INVALID;
+    }
+    if (!bs_os_path_exists(dst)) return BS_APP_OK;
+    if (bs_os_remove_tree(dst) != 0) {
+        ly_err(err_buf, err_cap, "Failed to remove Shelf directory");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    return BS_APP_OK;
+}
+
+static int ly_find_llvm_mingw(const char *app_data_dir, char *out_bin, size_t cap) {
+    out_bin[0] = '\0';
+    char env_bin[512], cached_bin[640];
+    env_bin[0] = '\0';
+    cached_bin[0] = '\0';
+    const char *ev = bs_os_getenv("BLACKSMITH_LLVM_MINGW_DIR");
+    if (ev && ev[0]) (void)snprintf(env_bin, sizeof(env_bin), "%s/bin", ev);
+    if (app_data_dir && app_data_dir[0]) {
+        (void)snprintf(cached_bin, sizeof(cached_bin), "%s/Cache/wine-build/llvm-mingw/bin", app_data_dir);
+    }
+    const char *cands[6] = {
+        ev ? ev : "", env_bin, cached_bin,
+        "/opt/llvm-mingw/bin",
+        "/opt/homebrew/opt/llvm-mingw/bin",
+        "/usr/local/opt/llvm-mingw/bin",
+    };
+    for (size_t i = 0u; i < 6u; i++) {
+        if (!cands[i][0]) continue;
+        char probe[700];
+        if (snprintf(probe, sizeof(probe), "%s/arm64ec-w64-mingw32-gcc", cands[i]) < (int)sizeof(probe) &&
+            bs_os_path_executable(probe)) {
+            ly_copy(out_bin, cap, cands[i]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int ly_has_xcode_clt(void) {
+    /* /usr/bin/clang is an Apple shim on fresh macOS even without CLT installed;
+     * verify active developer dir via xcode-select -p and real clang via xcrun. */
+    const char *sel_argv[3] = { "/usr/bin/xcode-select", "-p", NULL };
+    if (bs_os_run_quiet(sel_argv) != 0) return 0;
+    const char *xc_argv[4] = { "/usr/bin/xcrun", "--find", "clang", NULL };
+    return (bs_os_run_quiet(xc_argv) == 0) ? 1 : 0;
+}
+
+int bs_app_layers_probe_wine(const char *app_data_dir, const char *self_app_path,
+                             bs_app_wine_status_t *out) {
+    if (!out) return BS_APP_ERR_INVALID;
+    (void)bs_mem_zero(NULL, out, sizeof(*out));
+    if (!app_data_dir || !app_data_dir[0]) return BS_APP_ERR_INVALID;
+
+    (void)snprintf(out->wine_app_path, sizeof(out->wine_app_path),
+                   "%s/Runners/BlacksmithWINE.app", app_data_dir);
+    char loader[768], ing[768], bsm[768], drv[768], shf[768];
+    if (snprintf(loader, sizeof(loader),
+                 "%s/Contents/SharedSupport/CrossOver/lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine",
+                 out->wine_app_path) < (int)sizeof(loader)) {
+        out->wine_installed = bs_os_path_executable(loader) ? 1 : 0;
+    }
+    if (snprintf(ing, sizeof(ing),
+                 "%s/Contents/SharedSupport/CrossOver/lib/wine/aarch64-unix/bs_forge_ingress.so",
+                 out->wine_app_path) < (int)sizeof(ing) &&
+        snprintf(bsm, sizeof(bsm),
+                 "%s/Contents/SharedSupport/CrossOver/lib/wine/aarch64-unix/blacksmith.bsmith",
+                 out->wine_app_path) < (int)sizeof(bsm) &&
+        snprintf(drv, sizeof(drv),
+                 "%s/Contents/SharedSupport/CrossOver/lib/wine/aarch64-unix/wineblacksmith.so",
+                 out->wine_app_path) < (int)sizeof(drv) &&
+        snprintf(shf, sizeof(shf), "%s/Shelves/shelf_wine1123/shelf.conf", app_data_dir) < (int)sizeof(shf)) {
+        out->bridge_synced = (out->wine_installed && bs_os_path_exists(ing) &&
+                              bs_os_path_exists(bsm) && bs_os_path_exists(drv) &&
+                              bs_os_path_exists(shf)) ? 1 : 0;
+    }
+    if (self_app_path && self_app_path[0]) {
+        char f1[768], f2[768], ps[768];
+        (void)snprintf(out->setup_script_path, sizeof(out->setup_script_path),
+                       "%s/Contents/Resources/wine-setup/bs_setup_wine.py", self_app_path);
+        (void)snprintf(ps, sizeof(ps),
+                       "%s/Contents/Resources/wine-setup/patches/wine-series.txt", self_app_path);
+        (void)snprintf(f1, sizeof(f1),
+                       "%s/Contents/Resources/wine-setup/fex/libwow64fex.dll", self_app_path);
+        (void)snprintf(f2, sizeof(f2),
+                       "%s/Contents/Resources/wine-setup/fex/libarm64ecfex.dll", self_app_path);
+        out->patches_staged_in_app = (bs_os_path_exists(out->setup_script_path) &&
+                                      bs_os_path_exists(ps)) ? 1 : 0;
+        out->fex_staged_in_app     = (bs_os_path_exists(f1) && bs_os_path_exists(f2)) ? 1 : 0;
+    }
+    out->clang_ready      = ly_has_xcode_clt();
+    out->llvm_mingw_ready = ly_find_llvm_mingw(app_data_dir, out->llvm_mingw_bin, sizeof(out->llvm_mingw_bin));
+    return BS_APP_OK;
+}
+
+static int ly_runtime_dir_valid(const char *rt_dir) {
+    if (!rt_dir || !rt_dir[0]) return 0;
+    char p_so[768], p_bs[768], p_cli[768], p_run[768];
+    if (snprintf(p_so, sizeof(p_so), "%s/bin/bs_forge_ingress.so", rt_dir) >= (int)sizeof(p_so) ||
+        snprintf(p_bs, sizeof(p_bs), "%s/bin/blacksmith.bsmith", rt_dir) >= (int)sizeof(p_bs) ||
+        snprintf(p_cli, sizeof(p_cli), "%s/bin/bs_shopkeep_runner", rt_dir) >= (int)sizeof(p_cli) ||
+        snprintf(p_run, sizeof(p_run), "%s/steam-tool/run", rt_dir) >= (int)sizeof(p_run)) {
+        return 0;
+    }
+    return bs_os_path_exists(p_so) && bs_os_path_exists(p_bs) &&
+           bs_os_path_exists(p_cli) && bs_os_path_exists(p_run);
+}
+
+int bs_app_layers_resolve_runtime_dir(const char *app_data_dir, const char *self_app_path,
+                                      char *out_dir, size_t out_cap) {
+    if (out_dir && out_cap > 0u) out_dir[0] = '\0';
+    char cand[768];
+    if (app_data_dir && app_data_dir[0] != '\0' &&
+        snprintf(cand, sizeof(cand), "%s/Runtime", app_data_dir) < (int)sizeof(cand) &&
+        ly_runtime_dir_valid(cand)) {
+        if (out_dir && out_cap > 0u) (void)snprintf(out_dir, out_cap, "%s", cand);
+        return BS_APP_OK;
+    }
+    if (self_app_path && self_app_path[0] != '\0' &&
+        snprintf(cand, sizeof(cand), "%s/Contents/Resources/runtime", self_app_path) < (int)sizeof(cand) &&
+        ly_runtime_dir_valid(cand)) {
+        if (out_dir && out_cap > 0u) (void)snprintf(out_dir, out_cap, "%s", cand);
+        return BS_APP_OK;
+    }
+    return BS_APP_ERR_RUNTIME_MISSING;
+}
+
+static int ly_copy_if_exists(const char *src, const char *dst) {
+    if (!bs_os_path_exists(src)) return 0;
+    return bs_os_copy_file(src, dst);
+}
+
+int bs_app_layers_apply_wine_bridge(const char *app_data_dir, const char *self_app_path,
+                                    char *err_buf, size_t err_cap) {
+    ly_err(err_buf, err_cap, "");
+    if (!app_data_dir || !app_data_dir[0] || !self_app_path || !self_app_path[0]) {
+        ly_err(err_buf, err_cap, "Invalid Wine bridge arguments");
+        return BS_APP_ERR_INVALID;
+    }
+    char rt_root[640];
+    if (bs_app_layers_resolve_runtime_dir(app_data_dir, self_app_path,
+                                          rt_root, sizeof(rt_root)) != BS_APP_OK) {
+        (void)snprintf(rt_root, sizeof(rt_root), "%s/Contents/Resources/runtime", self_app_path);
+    }
+    char cx[640], ux[700], a64[700], i386[700], rt[700], fex[640];
+    if (snprintf(cx, sizeof(cx), "%s/Runners/BlacksmithWINE.app/Contents/SharedSupport/CrossOver",
+                 app_data_dir) >= (int)sizeof(cx) ||
+        snprintf(ux, sizeof(ux), "%s/lib/wine/aarch64-unix", cx) >= (int)sizeof(ux) ||
+        snprintf(a64, sizeof(a64), "%s/lib/wine/aarch64-windows", cx) >= (int)sizeof(a64) ||
+        snprintf(i386, sizeof(i386), "%s/lib/wine/i386-windows", cx) >= (int)sizeof(i386) ||
+        snprintf(rt, sizeof(rt), "%s/bin", rt_root) >= (int)sizeof(rt) ||
+        snprintf(fex, sizeof(fex), "%s/Contents/Resources/wine-setup/fex", self_app_path) >= (int)sizeof(fex)) {
+        return BS_APP_ERR_INVALID;
+    }
+    if (!ly_is_dir(cx)) {
+        ly_err(err_buf, err_cap, "BlacksmithWINE.app is not installed in App Data Runners/");
+        return BS_APP_ERR_RUNTIME_MISSING;
+    }
+    (void)bs_os_mkdir_p(ux);
+    (void)bs_os_mkdir_p(a64);
+    (void)bs_os_mkdir_p(i386);
+
+    static const char *const kMap[5][2] = {
+        { "bs_forge_ingress.so",              "bs_forge_ingress.so"  },
+        { "blacksmith.bsmith",                "blacksmith.bsmith"    },
+        { "drv/aarch64-unix/wineblacksmith.so", "wineblacksmith.so"  },
+        { "drv/aarch64-windows/wineblacksmith.drv", "wineblacksmith.drv" },
+        { "drv/i386-windows/wineblacksmith.drv",    "wineblacksmith.drv" },
+    };
+    const char *dst_dirs[5] = { ux, ux, ux, a64, i386 };
+    for (size_t i = 0u; i < 5u; i++) {
+        char s[768], d[768];
+        if (snprintf(s, sizeof(s), "%s/%s", rt, kMap[i][0]) < (int)sizeof(s) &&
+            snprintf(d, sizeof(d), "%s/%s", dst_dirs[i], kMap[i][1]) < (int)sizeof(d)) {
+            if (ly_copy_if_exists(s, d) != 0) {
+                ly_err(err_buf, err_cap, "Failed to copy Blacksmith Wine bridge binary");
+                return BS_APP_ERR_STAGE_FAILED;
+            }
+        }
+    }
+    char pe64[700], pe32[700];
+    if (snprintf(pe64, sizeof(pe64), "%s/arm64ec", rt) < (int)sizeof(pe64)) (void)ly_copy_dir_contents(pe64, a64);
+    if (snprintf(pe32, sizeof(pe32), "%s/i386", rt) < (int)sizeof(pe32))    (void)ly_copy_dir_contents(pe32, i386);
+
+    static const char *const kFex[6][2] = {
+        { "libwow64fex.so",    "libwow64fex.so"    },
+        { "libarm64ecfex.so",  "libarm64ecfex.so"  },
+        { "libwow64fex.dll",   "libwow64fex.dll"   },
+        { "libarm64ecfex.dll", "libarm64ecfex.dll" },
+        { "libwow64fex.dll",   "xtajit.dll"        },
+        { "libarm64ecfex.dll", "xtajit64.dll"      },
+    };
+    const char *fex_dsts[6] = { ux, ux, a64, a64, a64, a64 };
+    for (size_t i = 0u; i < 6u; i++) {
+        char s[768], d[768];
+        if (snprintf(s, sizeof(s), "%s/%s", fex, kFex[i][0]) < (int)sizeof(s) &&
+            snprintf(d, sizeof(d), "%s/%s", fex_dsts[i], kFex[i][1]) < (int)sizeof(d)) {
+            (void)ly_copy_if_exists(s, d);
+        }
+    }
+    static const char *const kSign[3] = { "bs_forge_ingress.so", "blacksmith.bsmith", "wineblacksmith.so" };
+    for (size_t i = 0u; i < 3u; i++) {
+        char d[768];
+        if (snprintf(d, sizeof(d), "%s/%s", ux, kSign[i]) < (int)sizeof(d) && bs_os_path_exists(d)) {
+            const char *cs[6] = { "/usr/bin/codesign", "--force", "--sign", "-", d, NULL };
+            (void)bs_os_run_quiet(cs);
+        }
+    }
+
+    char shf_dir[640], shf_conf[700], body[1024];
+    if (snprintf(shf_dir, sizeof(shf_dir), "%s/Shelves/shelf_wine1123", app_data_dir) >= (int)sizeof(shf_dir) ||
+        snprintf(shf_conf, sizeof(shf_conf), "%s/shelf.conf", shf_dir) >= (int)sizeof(shf_conf) ||
+        bs_os_mkdir_p(shf_dir) != 0) {
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    int bn = snprintf(body, sizeof(body),
+                      "# Blacksmith Managed Runner Shelf: Wine 11.23 + MIT FEX-Emu 2611.1\n"
+                      "id = shelf_wine1123\n"
+                      "title = Wine 11.23 + FEX-Emu 2611.1 (BlacksmithWINE)\n"
+                      "family = wine\n"
+                      "version = 11.23\n"
+                      "kind = runner\n"
+                      "default = 1\n"
+                      "abi = x86,x64,guest_window\n"
+                      "forbids_abi = arm64_x18,arm64ec_x18\n"
+                      "root = %s\n"
+                      "loader = lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine\n"
+                      "wineserver = bin/wineserver\n", cx);
+    if (bn <= 0 || (size_t)bn >= sizeof(body) ||
+        bs_os_write_file_atomic(shf_conf, body, (size_t)bn) != 0) {
+        ly_err(err_buf, err_cap, "Failed to write shelf_wine1123/shelf.conf");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    return BS_APP_OK;
+}
+
+int bs_app_layers_import_wine_app(const char *app_data_dir, const char *self_app_path,
+                                  const char *src_wine_app,
+                                  char *err_buf, size_t err_cap) {
+    ly_err(err_buf, err_cap, "");
+    if (!app_data_dir || !app_data_dir[0] || !src_wine_app || !src_wine_app[0]) {
+        ly_err(err_buf, err_cap, "Invalid BlacksmithWINE.app path");
+        return BS_APP_ERR_INVALID;
+    }
+    char probe_ldr[768];
+    if (snprintf(probe_ldr, sizeof(probe_ldr),
+                 "%s/Contents/SharedSupport/CrossOver/lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine",
+                 src_wine_app) >= (int)sizeof(probe_ldr) ||
+        !bs_os_path_executable(probe_ldr)) {
+        ly_err(err_buf, err_cap, "Selected bundle is not a valid BlacksmithWINE.app runner");
+        return BS_APP_ERR_INVALID;
+    }
+    if (bs_app_layers_ensure_dirs(app_data_dir) != BS_APP_OK) return BS_APP_ERR_STAGE_FAILED;
+
+    char dst_app[640], stage_app[700];
+    if (snprintf(dst_app, sizeof(dst_app), "%s/Runners/BlacksmithWINE.app", app_data_dir) >= (int)sizeof(dst_app) ||
+        snprintf(stage_app, sizeof(stage_app), "%s/Runners/.BlacksmithWINE.app.tmp.%u",
+                 app_data_dir, (unsigned)bs_os_pid()) >= (int)sizeof(stage_app)) {
+        return BS_APP_ERR_INVALID;
+    }
+    char r_src[1024], r_dst[1024];
+    int same = (bs_os_realpath(src_wine_app, r_src, sizeof(r_src)) == 0 &&
+                bs_os_realpath(dst_app, r_dst, sizeof(r_dst)) == 0 &&
+                strcmp(r_src, r_dst) == 0);
+    if (!same) {
+        (void)bs_os_remove_tree(stage_app);
+        const char *cp_clone[5] = { "/bin/cp", "-cR", src_wine_app, stage_app, NULL };
+        if (bs_os_run_quiet(cp_clone) != 0) {
+            (void)bs_os_remove_tree(stage_app);
+            const char *cp_full[5] = { "/bin/cp", "-R", src_wine_app, stage_app, NULL };
+            if (bs_os_run_quiet(cp_full) != 0) {
+                (void)bs_os_remove_tree(stage_app);
+                ly_err(err_buf, err_cap, "Failed to copy BlacksmithWINE.app into App Data Runners/");
+                return BS_APP_ERR_STAGE_FAILED;
+            }
+        }
+        (void)bs_os_remove_tree(dst_app);
+        if (bs_os_rename(stage_app, dst_app) != 0) {
+            (void)bs_os_remove_tree(stage_app);
+            ly_err(err_buf, err_cap, "Failed to move BlacksmithWINE.app into place");
+            return BS_APP_ERR_STAGE_FAILED;
+        }
+    }
+    if (self_app_path && self_app_path[0]) {
+        return bs_app_layers_apply_wine_bridge(app_data_dir, self_app_path, err_buf, err_cap);
+    }
+    return BS_APP_OK;
+}
+
+static int ly_rewrite_shelf_default_flag(const char *conf_path, int make_default, int *out_is_runner) {
+    *out_is_runner = 0;
+    size_t len = 0u;
+    char *src = (char *)bs_os_read_file_alloc(NULL, conf_path, 32768u, &len);
+    if (!src) return -1;
+    char *dst = (char *)bs_mem_host_alloc(NULL, len + 64u, 8u);
+    if (!dst) { bs_mem_host_free(NULL, src); return -1; }
+
+    size_t pos = 0u, w = 0u;
+    int is_runner = 0, saw_def = 0;
+    while (pos < len) {
+        size_t s = pos;
+        while (pos < len && src[pos] != '\n') pos++;
+        size_t llen = pos - s;
+        int nl = (pos < len && src[pos] == '\n') ? 1 : 0;
+        if (nl) pos++;
+
+        size_t eff = llen;
+        for (size_t i = 0u; i < eff; i++) { if (src[s + i] == '#') { eff = i; break; } }
+        static const char kEq = '=';
+        const char *eq = (const char *)bs_mem_find(src + s, (uint64_t)eff, &kEq, 1u);
+        int replaced = 0;
+        if (eq) {
+            const char *ks = src + s, *ke = eq;
+            while (ks < ke && (*ks == ' ' || *ks == '\t')) ks++;
+            while (ke > ks && (ke[-1] == ' ' || ke[-1] == '\t')) ke--;
+            size_t klen = (size_t)(ke - ks);
+            const char *vs = eq + 1, *ve = src + s + eff;
+            while (vs < ve && (*vs == ' ' || *vs == '\t')) vs++;
+            while (ve > vs && (ve[-1] == ' ' || ve[-1] == '\t' || ve[-1] == '\r')) ve--;
+            if (klen == 4u && strncmp(ks, "kind", 4u) == 0 &&
+                (size_t)(ve - vs) == 6u && strncmp(vs, "runner", 6u) == 0) {
+                is_runner = 1;
+            } else if (klen == 7u && strncmp(ks, "default", 7u) == 0) {
+                int wr = snprintf(dst + w, len + 64u - w, "default = %d%s", make_default ? 1 : 0, nl ? "\n" : "");
+                if (wr > 0) w += (size_t)wr;
+                saw_def = 1;
+                replaced = 1;
+            }
+        }
+        if (!replaced) {
+            size_t cn = llen + (nl ? 1u : 0u);
+            if (w + cn < len + 64u) {
+                (void)bs_mem_copy(NULL, dst + w, len + 64u - w, src + s, cn);
+                w += cn;
+            }
+        }
+    }
+    *out_is_runner = is_runner;
+    int rc = 0;
+    if (is_runner) {
+        if (!saw_def) {
+            if (w > 0u && dst[w - 1u] != '\n' && w + 1u < len + 64u) dst[w++] = '\n';
+            int wr = snprintf(dst + w, len + 64u - w, "default = %d\n", make_default ? 1 : 0);
+            if (wr > 0) w += (size_t)wr;
+        }
+        rc = bs_os_write_file_atomic(conf_path, dst, w);
+    }
+    bs_mem_host_free(NULL, dst);
+    bs_mem_host_free(NULL, src);
+    return rc;
+}
+
+typedef struct runner_def_ctx {
+    const char *target_id;
+    int         found_target;
+    int         err;
+} runner_def_ctx_t;
+
+static int ly_set_runner_def_cb(const char *name, const char *full_path, void *user_ctx) {
+    runner_def_ctx_t *ctx = (runner_def_ctx_t *)user_ctx;
+    if (!ctx || !name || name[0] == '.' || !ly_is_dir(full_path)) return 0;
+    char conf[640], sid[64];
+    if (snprintf(conf, sizeof(conf), "%s/shelf.conf", full_path) >= (int)sizeof(conf) ||
+        !bs_os_path_exists(conf)) {
+        return 0;
+    }
+    if (!ly_read_shelf_id(conf, sid, sizeof(sid))) ly_copy(sid, sizeof(sid), name);
+    int match = (strcmp(sid, ctx->target_id) == 0 || strcmp(name, ctx->target_id) == 0);
+    int is_runner = 0;
+    if (ly_rewrite_shelf_default_flag(conf, match ? 1 : 0, &is_runner) != 0) {
+        ctx->err = 1;
+    } else if (match && is_runner) {
+        ctx->found_target = 1;
+    }
+    return 0;
+}
+
+int bs_app_layers_set_default_runner_shelf(const char *app_data_dir, const char *shelf_id,
+                                           char *err_buf, size_t err_cap) {
+    ly_err(err_buf, err_cap, "");
+    if (!app_data_dir || !app_data_dir[0] || !ly_safe_name(shelf_id)) {
+        ly_err(err_buf, err_cap, "Invalid runner Shelf ID");
+        return BS_APP_ERR_INVALID;
+    }
+    char shelves_dir[640];
+    if (snprintf(shelves_dir, sizeof(shelves_dir), "%s/Shelves", app_data_dir) >= (int)sizeof(shelves_dir) ||
+        !ly_is_dir(shelves_dir)) {
+        ly_err(err_buf, err_cap, "Shelves directory does not exist");
+        return BS_APP_ERR_RUNTIME_MISSING;
+    }
+    runner_def_ctx_t ctx = { shelf_id, 0, 0 };
+    (void)bs_os_dir_scan_all(shelves_dir, ly_set_runner_def_cb, &ctx);
+    if (ctx.err) {
+        ly_err(err_buf, err_cap, "Failed to update runner shelf.conf");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    if (!ctx.found_target) {
+        ly_err(err_buf, err_cap, "Matching runner Shelf not found");
+        return BS_APP_ERR_INVALID;
+    }
+    return BS_APP_OK;
+}

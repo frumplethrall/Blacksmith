@@ -1,0 +1,106 @@
+diff --git a/dlls/ntdll/unix/system.c b/dlls/ntdll/unix/system.c
+index 83084b8..8af58e3 100644
+--- a/dlls/ntdll/unix/system.c
++++ b/dlls/ntdll/unix/system.c
+@@ -2121,6 +2121,101 @@ static DWORD get_core_id_regs_arm64( struct smbios_wine_id_reg_value_arm64 *regs
+     return regidx;
+ }
+ 
++#elif defined(__APPLE__)
++
++/* macOS traps user-space reads of the ID registers (SIGILL), so they are built from the features macOS
++ * reports, through has_feature (the same owner the processor feature flags use).  Field positions and values
++ * follow the Arm Architecture Reference Manual; where a field has several levels, the highest level present
++ * wins.  Only fields macOS reports are filled and the rest read as zero.  Features that need state or
++ * enabling Wine does not provide for user code (SME, MTE, pointer authentication, SPECRES) are left out on
++ * purpose, and so is CTR_EL0: only its line sizes are known, and a reader then falls back to a safe default. */
++static const struct id_reg_field_arm64
++{
++    WORD reg;             /* register id, as in the SMBIOS table */
++    BYTE shift;           /* the field's lowest bit */
++    BYTE value;           /* the field's value when the feature is present */
++    const char *feature;  /* hw.optional.arm.<feature>, or NULL when every macOS AArch64 process has it */
++} id_reg_fields_arm64[] =
++{
++    { 0x4020,  0, 1, NULL },             /* ID_AA64PFR0_EL1.EL0: AArch64 */
++    { 0x4020,  4, 1, NULL },             /* ID_AA64PFR0_EL1.EL1: AArch64 */
++    { 0x4020, 16, 1, "FEAT_FP16" },      /* ID_AA64PFR0_EL1.FP: with half precision (0: without) */
++    { 0x4020, 20, 1, "FEAT_FP16" },      /* ID_AA64PFR0_EL1.AdvSIMD: with half precision (0: without) */
++    { 0x4020, 32, 1, "FEAT_SVE" },       /* ID_AA64PFR0_EL1.SVE */
++    { 0x4020, 48, 1, "FEAT_DIT" },       /* ID_AA64PFR0_EL1.DIT */
++    { 0x4020, 56, 1, "FEAT_CSV2" },      /* ID_AA64PFR0_EL1.CSV2 */
++    { 0x4020, 60, 1, "FEAT_CSV3" },      /* ID_AA64PFR0_EL1.CSV3 */
++    { 0x4021,  0, 1, "FEAT_BTI" },       /* ID_AA64PFR1_EL1.BT */
++    { 0x4021,  4, 1, "FEAT_SSBS" },      /* ID_AA64PFR1_EL1.SSBS */
++    { 0x4021,  4, 2, "FEAT_SSBS2" },
++    { 0x4030,  4, 1, "FEAT_AES" },       /* ID_AA64ISAR0_EL1.AES */
++    { 0x4030,  4, 2, "FEAT_PMULL" },
++    { 0x4030,  8, 1, "FEAT_SHA1" },      /* ID_AA64ISAR0_EL1.SHA1 */
++    { 0x4030, 12, 1, "FEAT_SHA256" },    /* ID_AA64ISAR0_EL1.SHA2 */
++    { 0x4030, 12, 2, "FEAT_SHA512" },
++    { 0x4030, 16, 1, "FEAT_CRC32" },     /* ID_AA64ISAR0_EL1.CRC32 */
++    { 0x4030, 20, 2, "FEAT_LSE" },       /* ID_AA64ISAR0_EL1.Atomic */
++    { 0x4030, 20, 3, "FEAT_LSE128" },
++    { 0x4030, 28, 1, "FEAT_RDM" },       /* ID_AA64ISAR0_EL1.RDM */
++    { 0x4030, 32, 1, "FEAT_SHA3" },      /* ID_AA64ISAR0_EL1.SHA3 */
++    { 0x4030, 36, 1, "FEAT_SM3" },       /* ID_AA64ISAR0_EL1.SM3 */
++    { 0x4030, 40, 1, "FEAT_SM4" },       /* ID_AA64ISAR0_EL1.SM4 */
++    { 0x4030, 44, 1, "FEAT_DotProd" },   /* ID_AA64ISAR0_EL1.DP */
++    { 0x4030, 48, 1, "FEAT_FHM" },       /* ID_AA64ISAR0_EL1.FHM */
++    { 0x4030, 52, 1, "FEAT_FlagM" },     /* ID_AA64ISAR0_EL1.TS */
++    { 0x4030, 52, 2, "FEAT_FlagM2" },
++    { 0x4030, 60, 1, "FEAT_RNG" },       /* ID_AA64ISAR0_EL1.RNDR */
++    { 0x4031,  0, 1, "FEAT_DPB" },       /* ID_AA64ISAR1_EL1.DPB */
++    { 0x4031,  0, 2, "FEAT_DPB2" },
++    { 0x4031, 12, 1, "FEAT_JSCVT" },     /* ID_AA64ISAR1_EL1.JSCVT */
++    { 0x4031, 16, 1, "FEAT_FCMA" },      /* ID_AA64ISAR1_EL1.FCMA */
++    { 0x4031, 20, 1, "FEAT_LRCPC" },     /* ID_AA64ISAR1_EL1.LRCPC */
++    { 0x4031, 20, 2, "FEAT_LRCPC2" },
++    { 0x4031, 20, 3, "FEAT_LRCPC3" },
++    { 0x4031, 32, 1, "FEAT_FRINTTS" },   /* ID_AA64ISAR1_EL1.FRINTTS */
++    { 0x4031, 36, 1, "FEAT_SB" },        /* ID_AA64ISAR1_EL1.SB */
++    { 0x4031, 44, 1, "FEAT_BF16" },      /* ID_AA64ISAR1_EL1.BF16 */
++    { 0x4031, 44, 2, "FEAT_EBF16" },
++    { 0x4031, 52, 1, "FEAT_I8MM" },      /* ID_AA64ISAR1_EL1.I8MM */
++    { 0x4032,  0, 2, "FEAT_WFxT" },      /* ID_AA64ISAR2_EL1.WFxT */
++    { 0x4032,  4, 1, "FEAT_RPRES" },     /* ID_AA64ISAR2_EL1.RPRES */
++    { 0x4032, 16, 1, "FEAT_MOPS" },      /* ID_AA64ISAR2_EL1.MOPS */
++    { 0x4032, 20, 1, "FEAT_HBC" },       /* ID_AA64ISAR2_EL1.BC */
++    { 0x4032, 28, 1, "FEAT_CLRBHB" },    /* ID_AA64ISAR2_EL1.CLRBHB */
++    { 0x4032, 52, 1, "FEAT_CSSC" },      /* ID_AA64ISAR2_EL1.CSSC */
++    { 0x4032, 56, 1, "FEAT_LUT" },       /* ID_AA64ISAR2_EL1.LUT */
++    { 0x4038, 60, 1, "FEAT_ECV" },       /* ID_AA64MMFR0_EL1.ECV */
++    { 0x4039, 44, 1, "FEAT_AFP" },       /* ID_AA64MMFR1_EL1.AFP */
++    { 0x403a, 32, 1, "FEAT_LSE2" },      /* ID_AA64MMFR2_EL1.AT */
++};
++
++static DWORD get_core_id_regs_arm64( struct smbios_wine_id_reg_value_arm64 *regs,
++                                     WORD logical_thread_id )
++{
++    static const WORD reg_ids[] = { 0x4020, 0x4021, 0x4030, 0x4031, 0x4032, 0x4038, 0x4039, 0x403a };
++    DWORD regidx = 0, i, j;
++
++    /* MIDR_EL1: the same identity init_cpu_model gives the rest of Wine */
++    regs[regidx++] = (struct smbios_wine_id_reg_value_arm64){ 0x4000, cpu_id };
++
++    for (i = 0; i < ARRAY_SIZE(reg_ids); i++)
++    {
++        UINT64 value = 0;
++
++        for (j = 0; j < ARRAY_SIZE(id_reg_fields_arm64); j++)
++        {
++            const struct id_reg_field_arm64 *field = &id_reg_fields_arm64[j];
++
++            if (field->reg != reg_ids[i]) continue;
++            if (field->feature && !has_feature( field->feature )) continue;
++            if (((value >> field->shift) & 0xf) >= field->value) continue;
++            value = (value & ~((UINT64)0xf << field->shift)) | ((UINT64)field->value << field->shift);
++        }
++        regs[regidx++] = (struct smbios_wine_id_reg_value_arm64){ reg_ids[i], value };
++    }
++    return regidx;
++}
++
+ #else
+ 
+ static DWORD get_core_id_regs_arm64( struct smbios_wine_id_reg_value_arm64 *regs,
