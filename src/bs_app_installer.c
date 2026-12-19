@@ -6,6 +6,7 @@
  * 100% bs_mem_ops host memory ownership, zero mutable globals, all functions <= 80L.
  */
 #include "bs_app_installer.h"
+#include "bs_app_config.h"
 #include "bs_app_layers.h"
 #include "bs_app_vdf.h"
 #include "bs_bellows_mem_ops.h"
@@ -31,6 +32,7 @@ struct bs_app_installer {
 };
 
 typedef struct bs_app_paths {
+    bs_config_paths_t cfg;
     char target_dir[512];
     char target_app[512];
     char app_data_dir[512];
@@ -140,18 +142,23 @@ static int read_first_line(const char *path, char *out, size_t cap) {
 
 static int build_paths(const bs_app_installer_t *inst, bs_app_paths_t *out) {
     bs_mem_zero(NULL, out, sizeof(*out));
-    if (inst->app_data_dir[0]) {
-        if (app_fmt_path(out->app_data_dir, sizeof(out->app_data_dir), "%s", inst->app_data_dir) != 0) {
+    const char *ovr = inst->app_data_dir[0] ? inst->app_data_dir : NULL;
+    char sbox_root[512];
+    sbox_root[0] = '\0';
+    const char *env_home = bs_os_getenv("HOME");
+    if (!ovr && (!env_home || strcmp(env_home, inst->home_dir) != 0)) {
+        if (app_fmt_path(sbox_root, sizeof(sbox_root),
+                         "%s/Library/Application Support/Blacksmith", inst->home_dir) != 0) {
             return BS_APP_ERR_INVALID;
         }
-    } else if (app_fmt_path(out->app_data_dir, sizeof(out->app_data_dir),
-                            "%s/Library/Application Support/Blacksmith", inst->home_dir) != 0) {
-        return BS_APP_ERR_INVALID;
+        ovr = sbox_root;
     }
-    if (app_fmt_path(out->target_dir,  sizeof(out->target_dir),  "%s", inst->apps_dir) != 0 ||
-        app_fmt_path(out->target_app,  sizeof(out->target_app),  "%s/Blacksmith.app", inst->apps_dir) != 0 ||
-        app_fmt_path(out->patrons_dir, sizeof(out->patrons_dir), "%s/Patrons", out->app_data_dir) != 0 ||
-        app_fmt_path(out->config_dir,  sizeof(out->config_dir),  "%s/Config", out->app_data_dir) != 0 ||
+    if (bs_app_config_resolve(ovr, &out->cfg) != BS_APP_OK) return BS_APP_ERR_INVALID;
+    if (app_fmt_path(out->app_data_dir, sizeof(out->app_data_dir), "%s", out->cfg.dirs[BS_CONFIG_DIR_BLACKSMITH]) != 0 ||
+        app_fmt_path(out->patrons_dir,  sizeof(out->patrons_dir),  "%s", out->cfg.dirs[BS_CONFIG_DIR_PATRONS]) != 0 ||
+        app_fmt_path(out->config_dir,   sizeof(out->config_dir),   "%s", out->cfg.dirs[BS_CONFIG_DIR_CONFIG]) != 0 ||
+        app_fmt_path(out->target_dir,   sizeof(out->target_dir),   "%s", inst->apps_dir) != 0 ||
+        app_fmt_path(out->target_app,   sizeof(out->target_app),   "%s/Blacksmith.app", inst->apps_dir) != 0 ||
         app_fmt_path(out->np_support,  sizeof(out->np_support),  "%s/Library/Application Support/notproton", inst->home_dir) != 0 ||
         app_fmt_path(out->steam_dir,   sizeof(out->steam_dir),   "%s/Library/Application Support/Steam", inst->home_dir) != 0 ||
         app_fmt_path(out->compat_root, sizeof(out->compat_root), "%s/Library/Application Support/Steam/compatibilitytools.d", inst->home_dir) != 0 ||
@@ -287,8 +294,8 @@ static int probe_bundle_and_notproton(const bs_app_installer_t *inst,
     char rt_root[768], p_wine[768], p_data_wine[768];
     if (app_fmt_path(p_wine, sizeof(p_wine), "%s/Contents/Resources/BlacksmithWINE.app/Contents/SharedSupport/CrossOver/lib/wine",
                      inst->self_app) != 0 ||
-        app_fmt_path(p_data_wine, sizeof(p_data_wine), "%s/Runners/BlacksmithWINE.app/Contents/SharedSupport/CrossOver/lib/wine",
-                     paths->app_data_dir) != 0) {
+        app_fmt_path(p_data_wine, sizeof(p_data_wine), "%s/BlacksmithWINE.app/Contents/SharedSupport/CrossOver/lib/wine",
+                     paths->cfg.dirs[BS_CONFIG_DIR_WINE]) != 0) {
         return BS_APP_ERR_INVALID;
     }
     out->bundled_runtime_ready =
