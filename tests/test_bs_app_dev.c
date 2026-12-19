@@ -31,16 +31,17 @@ int main(int argc, char **argv) {
     bs_app_doorway_info_t dws[BS_APP_DEV_MAX_DOORWAYS];
     uint32_t dw_cnt = 0u;
     CHECK(bs_app_dev_list_doorways(dws, BS_APP_DEV_MAX_DOORWAYS, &dw_cnt) == BS_APP_OK, "list_doorways ok");
-    CHECK(dw_cnt == 11u, "expected 11 Forge C23 doorways (incl. forge.temper.v1)");
-    int saw_temper_dw = 0;
+    CHECK(dw_cnt == 12u, "expected 12 Forge C23 doorways (incl. forge.temper.v1 + forge.config.v1)");
+    int saw_temper_dw = 0, saw_config_dw = 0;
     for (uint32_t i = 0u; i < dw_cnt; i++) {
         CHECK(dws[i].name[0] != '\0', "doorway name non-empty");
         CHECK(dws[i].owner[0] != '\0', "doorway owner non-empty");
         CHECK(dws[i].struct_bytes >= 32u, "doorway struct_bytes positive");
         CHECK(dws[i].abi_version == 1u, "doorway abi_version == 1");
         if (strcmp(dws[i].name, "forge.temper.v1") == 0) saw_temper_dw = 1;
+        if (strcmp(dws[i].name, "forge.config.v1") == 0) saw_config_dw = 1;
     }
-    CHECK(saw_temper_dw == 1, "forge.temper.v1 present in doorway registry");
+    CHECK(saw_temper_dw == 1 && saw_config_dw == 1, "forge.temper.v1 and forge.config.v1 present in doorway registry");
     printf("[PASS] T1: Forge C23 Doorway Registry (%u contracts, live compile-time sizeof)\n", dw_cnt);
 
     /* 2. Real Mach-O verification on blacksmith.bsmith */

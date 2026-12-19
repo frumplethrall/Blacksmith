@@ -5,6 +5,7 @@
  */
 #include "bs_app_diagnostics.h"
 
+#include "bs_app_config.h"
 #include "bs_app_installer.h"
 #include "bs_bellows_mem_ops.h"
 #include "bs_bellows_os.h"
@@ -143,8 +144,8 @@ int bs_app_diag_scan_game_logs(const char *blacksmith_dir,
     if (!bs_os_path_exists(blacksmith_dir)) return BS_APP_OK;
 
     nib_scan_ctx_t ctx = { out, cap, 0u };
-    static const char *const kSubDirs[3] = { "Nibbler", "Captures", "Logs" };
-    for (size_t i = 0u; i < 3u && ctx.count < cap; i++) {
+    static const char *const kSubDirs[4] = { "Nibbler", "runs", "Captures", "Logs" };
+    for (size_t i = 0u; i < 4u && ctx.count < cap; i++) {
         char sub[560];
         int n = snprintf(sub, sizeof(sub), "%s/%s", blacksmith_dir, kSubDirs[i]);
         if (n > 0 && (size_t)n < sizeof(sub) && bs_os_path_exists(sub)) {
@@ -395,11 +396,13 @@ static void dg_add_game(game_disc_ctx_t *ctx, const char *name, const char *bs_d
     }
     (void)snprintf(g->id, sizeof(g->id), "game_%u", ctx->count);
 
-    char nib_a[512], nib_b[512], nib_c[512];
+    char nib_a[512], nib_r[512], nib_b[512], nib_c[512];
     (void)snprintf(nib_a, sizeof(nib_a), "%s/Nibbler", bs_dir);
+    (void)snprintf(nib_r, sizeof(nib_r), "%s/runs", bs_dir);
     (void)snprintf(nib_b, sizeof(nib_b), "%s/Captures", bs_dir);
     (void)snprintf(nib_c, sizeof(nib_c), "%s/Logs", bs_dir);
     if (bs_os_path_exists(nib_a)) dg_copy_str(g->nibbler_dir, sizeof(g->nibbler_dir), nib_a);
+    else if (bs_os_path_exists(nib_r)) dg_copy_str(g->nibbler_dir, sizeof(g->nibbler_dir), nib_r);
     else if (bs_os_path_exists(nib_b)) dg_copy_str(g->nibbler_dir, sizeof(g->nibbler_dir), nib_b);
     else if (bs_os_path_exists(nib_c)) dg_copy_str(g->nibbler_dir, sizeof(g->nibbler_dir), nib_c);
     else dg_copy_str(g->nibbler_dir, sizeof(g->nibbler_dir), bs_dir);
@@ -522,6 +525,20 @@ int bs_app_diag_discover_games(const char *home_dir,
     dg_parse_extra_dirs(&ctx, extra_dirs_conf);
 
     if (home_dir && home_dir[0]) {
+        const char *env_home = bs_os_getenv("HOME");
+        char sbox_root[512];
+        sbox_root[0] = '\0';
+        const char *ovr = NULL;
+        if (!env_home || strcmp(env_home, home_dir) != 0) {
+            int nr = snprintf(sbox_root, sizeof(sbox_root),
+                              "%s/Library/Application Support/Blacksmith", home_dir);
+            if (nr > 0 && (size_t)nr < sizeof(sbox_root)) ovr = sbox_root;
+        }
+        bs_config_paths_t cfg;
+        if (bs_app_config_resolve(ovr, &cfg) == BS_APP_OK &&
+            cfg.dirs[BS_CONFIG_DIR_LOGS][0] && bs_os_path_exists(cfg.dirs[BS_CONFIG_DIR_LOGS])) {
+            dg_add_game(&ctx, "Blacksmith Logs", cfg.dirs[BS_CONFIG_DIR_LOGS], 0u, NULL);
+        }
         char sys_logs[512];
         int n = snprintf(sys_logs, sizeof(sys_logs), "%s/Library/Logs/Blacksmith", home_dir);
         if (n > 0 && (size_t)n < sizeof(sys_logs) && bs_os_path_exists(sys_logs)) {

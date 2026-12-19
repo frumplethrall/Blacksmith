@@ -180,6 +180,20 @@ int main(void) {
           rm_b == BS_APP_OK && still_a == 1 && still_b == 0,
           "D9 exact-line add_game_dir (Doom not masked by DoomEternal) + remove_game_dir exact");
 
+    /* D10: Universal Config persistent Logs/runs/ discovery */
+    char ulogs[400], urun[440];
+    snprintf(ulogs, sizeof(ulogs), "%s/Library/Application Support/Blacksmith/Logs/runs", root);
+    snprintf(urun, sizeof(urun), "%s/1091500_blacksmith-run.log", ulogs);
+    (void)bs_os_mkdir_p(ulogs);
+    (void)bs_os_write_file_atomic(urun, "launch ok\n", 10u);
+    uint32_t gcnt4 = 0u;
+    (void)bs_app_diag_discover_games(root, extra_conf, games, 8u, &gcnt4);
+    int saw_ulogs = 0;
+    for (uint32_t i = 0u; i < gcnt4; i++) {
+        if (strcmp(games[i].name, "Blacksmith Logs") == 0 && games[i].nibble_count >= 1u) saw_ulogs = 1;
+    }
+    CHECK(saw_ulogs == 1, "D10 discovered persistent Universal Config Logs/runs/*_blacksmith-run.log");
+
     (void)bs_os_remove_tree(root);
     printf("BS_APP_DIAGNOSTICS: fails=%d\n", g_fails);
     return (g_fails == 0) ? 0 : 1;
