@@ -7,6 +7,7 @@
 #define BS_APP_SWIFT_BRIDGE_H
 
 #include "bs_abi_version.h"
+#include "bs_app_config.h"
 #include "bs_app_dev.h"
 #include "bs_app_diagnostics.h"
 #include "bs_app_installer.h"
@@ -17,6 +18,7 @@
 #include "bs_app_version.h"
 #include "bs_bellows_mem_ops.h"
 #include "bs_bellows_os.h"
+#include "bs_shopkeep_config.h"
 #include "bs_shopkeep_host.h"
 #include "bs_shopkeep_hotkeys.h"
 #include "bs_shopkeep_policy.h"
