@@ -56,3 +56,92 @@ void bs_app_config_apply_env(const bs_config_paths_t *cfg) {
         if (kAppCfgEnv[i][1]) (void)bs_os_unsetenv(kAppCfgEnv[i][1]);
     }
 }
+
+int bs_app_config_sync_steam_root(const bs_config_paths_t *cfg, const char *home_dir, const char *tool_id_or_null) {
+    if (!cfg) return BS_APP_ERR_INVALID;
+    const char *home = (home_dir && home_dir[0]) ? home_dir : bs_os_getenv("HOME");
+    const char *tid  = (tool_id_or_null && tool_id_or_null[0]) ? tool_id_or_null : "notproton-blacksmith-c4";
+    const char *fdir = cfg->dirs[BS_CONFIG_DIR_FORGE];
+    if (!home || !home[0] || !fdir[0]) return BS_APP_OK;
+    char cdir[768], run_p[768], ar_p[768], r_bin[768], ar_body[600];
+    if (snprintf(cdir, sizeof(cdir), "%s/Library/Application Support/Steam/compatibilitytools.d/%s", home, tid) >= (int)sizeof(cdir) ||
+        snprintf(run_p, sizeof(run_p), "%s/run", cdir) >= (int)sizeof(run_p) ||
+        snprintf(ar_p, sizeof(ar_p), "%s/app-root", cdir) >= (int)sizeof(ar_p) ||
+        snprintf(r_bin, sizeof(r_bin), "%s/bin/bs_shopkeep_runner", fdir) >= (int)sizeof(r_bin)) return BS_APP_ERR_INVALID;
+    if (!bs_os_path_exists(run_p) || !bs_os_path_exists(r_bin)) return BS_APP_OK;
+    int an = snprintf(ar_body, sizeof(ar_body), "%s\n", fdir);
+    return (an > 0 && (size_t)an < sizeof(ar_body) && bs_os_write_file_atomic(ar_p, ar_body, (size_t)an) == 0)
+               ? BS_APP_OK : BS_APP_ERR_RUNNER_FAILED;
+}
+
+static void cfg_set_err(char *buf, size_t cap, const char *msg) {
+    if (buf && cap > 0u) (void)snprintf(buf, cap, "%s", msg ? msg : "");
+}
+
+static int cfg_default_root(const char *home_or_null, char *out, size_t cap) {
+    const char *h = (home_or_null && home_or_null[0]) ? home_or_null : bs_os_getenv("HOME");
+    if (!h || !h[0]) return BS_APP_ERR_INVALID;
+    size_t hl = strlen(h);
+    while (hl > 1u && h[hl - 1u] == '/') hl--;
+    int n = snprintf(out, cap, "%.*s/Library/Application Support/Blacksmith", (int)hl, h);
+    return (n > 0 && (size_t)n < cap) ? BS_APP_OK : BS_APP_ERR_INVALID;
+}
+
+static int cfg_commit_and_sync(const char *conf_arg, const char *conf, const bs_config_paths_t *cur,
+                               const char *home_or_null, bs_config_paths_t *out, char *err, size_t ecap) {
+    if (bs_shopkeep_config_save_file(conf_arg, cur) != BS_CONFIG_OK) {
+        cfg_set_err(err, ecap, "Failed to save blacksmith.conf");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    if (bs_shopkeep_config_load_file(conf, out) != BS_CONFIG_OK) {
+        cfg_set_err(err, ecap, "Failed to reload blacksmith.conf");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    if (bs_shopkeep_config_ensure_dirs(out) != BS_CONFIG_OK) {
+        cfg_set_err(err, ecap, "Saved config, but unable to create one or more folders");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    if (!conf_arg || !conf_arg[0]) bs_app_config_apply_env(out);
+    (void)bs_app_config_sync_steam_root(out, home_or_null, NULL);
+    return BS_APP_OK;
+}
+
+int bs_app_config_set_dir(const char *conf_path_or_null, bs_config_dir_kind_t kind, const char *new_path_or_null,
+                          const char *home_dir_or_null, bs_config_paths_t *out, char *err_buf, size_t err_cap) {
+    cfg_set_err(err_buf, err_cap, "");
+    if (!out || (uint32_t)kind >= BS_CONFIG_DIR_COUNT) { cfg_set_err(err_buf, err_cap, "Invalid folder slot"); return BS_APP_ERR_INVALID; }
+    char conf[BS_CONFIG_PATH_MAX];
+    if (conf_path_or_null && conf_path_or_null[0]) (void)snprintf(conf, sizeof(conf), "%s", conf_path_or_null);
+    else if (bs_shopkeep_config_default_file(conf, sizeof(conf)) != BS_CONFIG_OK) return BS_APP_ERR_INVALID;
+    bs_config_paths_t cur;
+    (void)bs_shopkeep_config_load_file(conf, &cur);
+    for (uint32_t i = 1u; i < BS_CONFIG_DIR_COUNT; i++) {
+        if ((cur.custom_mask & BS_CONFIG_CUSTOM_BIT(i)) == 0u) cur.dirs[i][0] = '\0';
+    }
+    if (new_path_or_null && new_path_or_null[0]) {
+        if (new_path_or_null[0] != '/' && new_path_or_null[0] != '~') {
+            cfg_set_err(err_buf, err_cap, "Folder path must be absolute");
+            return BS_APP_ERR_INVALID;
+        }
+        int n = snprintf(cur.dirs[kind], BS_CONFIG_PATH_MAX, "%s", new_path_or_null);
+        if (n <= 0 || (size_t)n >= BS_CONFIG_PATH_MAX) { cfg_set_err(err_buf, err_cap, "Folder path too long"); return BS_APP_ERR_INVALID; }
+    } else if (kind == BS_CONFIG_DIR_BLACKSMITH) {
+        if (cfg_default_root(home_dir_or_null, cur.dirs[0], BS_CONFIG_PATH_MAX) != BS_APP_OK) return BS_APP_ERR_INVALID;
+    } else {
+        cur.dirs[kind][0] = '\0';
+    }
+    return cfg_commit_and_sync(conf_path_or_null, conf, &cur, home_dir_or_null, out, err_buf, err_cap);
+}
+
+int bs_app_config_reset_all(const char *conf_path_or_null, const char *home_dir_or_null,
+                            bs_config_paths_t *out, char *err_buf, size_t err_cap) {
+    cfg_set_err(err_buf, err_cap, "");
+    if (!out) return BS_APP_ERR_INVALID;
+    char conf[BS_CONFIG_PATH_MAX];
+    if (conf_path_or_null && conf_path_or_null[0]) (void)snprintf(conf, sizeof(conf), "%s", conf_path_or_null);
+    else if (bs_shopkeep_config_default_file(conf, sizeof(conf)) != BS_CONFIG_OK) return BS_APP_ERR_INVALID;
+    bs_config_paths_t cur;
+    (void)bs_mem_zero(NULL, &cur, sizeof(cur));
+    if (cfg_default_root(home_dir_or_null, cur.dirs[0], BS_CONFIG_PATH_MAX) != BS_APP_OK) return BS_APP_ERR_INVALID;
+    return cfg_commit_and_sync(conf_path_or_null, conf, &cur, home_dir_or_null, out, err_buf, err_cap);
+}
