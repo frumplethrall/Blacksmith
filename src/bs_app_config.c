@@ -7,6 +7,7 @@
 #include "bs_app_installer.h"
 #include "bs_bellows_mem_ops.h"
 #include "bs_bellows_os.h"
+#include "bs_forge_temper_contract.h"
 #include "bs_shopkeep_config.h"
 
 #include <stdio.h>
@@ -55,6 +56,8 @@ void bs_app_config_apply_env(const bs_config_paths_t *cfg) {
         else (void)bs_os_unsetenv(kAppCfgEnv[i][0]);
         if (kAppCfgEnv[i][1]) (void)bs_os_unsetenv(kAppCfgEnv[i][1]);
     }
+    if (cfg->win_gpu_temper[0] != '\0') (void)bs_os_setenv("BLACKSMITH_WIN_GPU_TEMPER", cfg->win_gpu_temper, 1);
+    else (void)bs_os_unsetenv("BLACKSMITH_WIN_GPU_TEMPER");
 }
 
 int bs_app_config_sync_steam_root(const bs_config_paths_t *cfg, const char *home_dir, const char *tool_id_or_null) {
@@ -129,6 +132,37 @@ int bs_app_config_set_dir(const char *conf_path_or_null, bs_config_dir_kind_t ki
         if (cfg_default_root(home_dir_or_null, cur.dirs[0], BS_CONFIG_PATH_MAX) != BS_APP_OK) return BS_APP_ERR_INVALID;
     } else {
         cur.dirs[kind][0] = '\0';
+    }
+    return cfg_commit_and_sync(conf_path_or_null, conf, &cur, home_dir_or_null, out, err_buf, err_cap);
+}
+
+int bs_app_config_set_win_gpu_temper(const char *conf_path_or_null, const char *preset_id_or_null,
+                                     const char *home_dir_or_null, bs_config_paths_t *out,
+                                     char *err_buf, size_t err_cap) {
+    cfg_set_err(err_buf, err_cap, "");
+    if (!out) { cfg_set_err(err_buf, err_cap, "Invalid config output"); return BS_APP_ERR_INVALID; }
+    char conf[BS_CONFIG_PATH_MAX];
+    if (conf_path_or_null && conf_path_or_null[0]) (void)snprintf(conf, sizeof(conf), "%s", conf_path_or_null);
+    else if (bs_shopkeep_config_default_file(conf, sizeof(conf)) != BS_CONFIG_OK) return BS_APP_ERR_INVALID;
+    bs_config_paths_t cur;
+    (void)bs_shopkeep_config_load_file(conf, &cur);
+    for (uint32_t i = 1u; i < BS_CONFIG_DIR_COUNT; i++) {
+        if ((cur.custom_mask & BS_CONFIG_CUSTOM_BIT(i)) == 0u) cur.dirs[i][0] = '\0';
+    }
+    if (!preset_id_or_null || !preset_id_or_null[0] || strcmp(preset_id_or_null, "auto") == 0) {
+        cur.win_gpu_temper[0] = '\0';
+    } else {
+        bs_forge_temper_contract_v1_t vt;
+        (void)bs_mem_zero(NULL, &vt, sizeof(vt));
+        bs_temper_win_gpu_preset_t list[8];
+        uint32_t n = (bs_forge_temper_resolve_v1(&vt) == 0 && vt.list_win_gpu_presets)
+                         ? vt.list_win_gpu_presets(list, 8u) : 0u;
+        int found = 0;
+        for (uint32_t i = 0u; i < n; i++) {
+            if (strcmp(list[i].win_gpu_id, preset_id_or_null) == 0) { found = 1; break; }
+        }
+        if (!found) { cfg_set_err(err_buf, err_cap, "Unknown Windows GPU Temper preset"); return BS_APP_ERR_INVALID; }
+        (void)snprintf(cur.win_gpu_temper, sizeof(cur.win_gpu_temper), "%s", preset_id_or_null);
     }
     return cfg_commit_and_sync(conf_path_or_null, conf, &cur, home_dir_or_null, out, err_buf, err_cap);
 }

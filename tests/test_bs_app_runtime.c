@@ -62,6 +62,24 @@ int main(int argc, char **argv) {
           sys_m1.gpu_family, sys_m1.max_tex_dim_2d, sys_m1.max_color_bpp_per_sample,
           (unsigned long long)sys_m1.temper_fenced_off_features);
     (void)bs_os_unsetenv("BLACKSMITH_TEMPER");
+    (void)bs_os_unsetenv("BLACKSMITH_WIN_GPU_TEMPER");
+
+    bs_temper_win_gpu_preset_t wlist[BS_APP_WIN_GPU_MAX_PRESETS];
+    uint32_t wcnt = 0u;
+    int wlrc = bs_app_list_win_gpu_presets(wlist, BS_APP_WIN_GPU_MAX_PRESETS, &wcnt);
+    CHECK(wlrc == BS_APP_OK && wcnt == 3u && wlist[0].vendor_id == 0x10DEu &&
+          sys.win_gpu_vendor_id == 0x10DEu && sys.win_gpu_device_id != 0u &&
+          sys.win_gpu_name[0] != '\0' && sys.win_gpu_vram_bytes > 0ull,
+          "R1d listed %u Windows GPU presets; auto resolved '%s' (0x%x:0x%x)",
+          wcnt, sys.win_gpu_name, sys.win_gpu_vendor_id, sys.win_gpu_device_id);
+
+    (void)bs_os_setenv("BLACKSMITH_WIN_GPU_TEMPER", "rtx_5080", 1);
+    bs_app_sys_info_t sys_5080;
+    CHECK(bs_app_probe_system(&sys_5080) == BS_APP_OK && sys_5080.win_gpu_is_overridden == 1u &&
+          strcmp(sys_5080.win_gpu_id, "rtx_5080") == 0 && sys_5080.win_gpu_device_id == 0x2C02u,
+          "R1e BLACKSMITH_WIN_GPU_TEMPER=rtx_5080 override resolved '%s' (0x%x)",
+          sys_5080.win_gpu_name, sys_5080.win_gpu_device_id);
+    (void)bs_os_unsetenv("BLACKSMITH_WIN_GPU_TEMPER");
 
     bs_app_preflight_report_t rep;
     int frc = bs_app_run_preflight(NULL, NULL, NULL, &rep);

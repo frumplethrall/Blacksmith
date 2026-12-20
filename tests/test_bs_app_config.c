@@ -69,6 +69,17 @@ int main(void) {
     CHECK(bs_shopkeep_config_format_display(&cfg, cust_pat, disp, sizeof(disp)) == BS_CONFIG_OK &&
           strcmp(disp, "\xe2\x80\xa6/CustomPatrons") == 0 && strstr(disp, tmp) == NULL, "display hides full path");
 
+    /* 5b. Windows GPU Temper save/reload/env/reject/reset */
+    CHECK(bs_app_config_set_win_gpu_temper(conf, "rtx_5080", home, &cfg, err, sizeof(err)) == BS_APP_OK &&
+          strcmp(cfg.win_gpu_temper, "rtx_5080") == 0, "set win_gpu_temper rtx_5080");
+    bs_app_config_apply_env(&cfg);
+    CHECK(bs_os_getenv("BLACKSMITH_WIN_GPU_TEMPER") != NULL &&
+          strcmp(bs_os_getenv("BLACKSMITH_WIN_GPU_TEMPER"), "rtx_5080") == 0, "apply_env exported win_gpu");
+    CHECK(bs_app_config_set_win_gpu_temper(conf, "bogus_gpu", home, &cfg, err, sizeof(err)) == BS_APP_ERR_INVALID,
+          "reject unknown win_gpu preset");
+    CHECK(bs_app_config_set_win_gpu_temper(conf, NULL, home, &cfg, err, sizeof(err)) == BS_APP_OK &&
+          cfg.win_gpu_temper[0] == '\0', "reset win_gpu_temper to auto");
+
     /* 6. Single-dir reset and reset_all restore defaults cleanly */
     CHECK(bs_app_config_set_dir(conf, BS_CONFIG_DIR_PATRONS, NULL, home, &cfg, err, sizeof(err)) == BS_APP_OK &&
           (cfg.custom_mask & BS_CONFIG_CUSTOM_BIT(BS_CONFIG_DIR_PATRONS)) == 0u, "reset single dir");

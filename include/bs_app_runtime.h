@@ -22,6 +22,7 @@ extern "C" {
 #define BS_APP_PREFLIGHT_MAX_STEPS 64u
 #define BS_APP_SHELF_MAX_ITEMS     32u
 #define BS_APP_TEMPER_MAX_PRESETS  32u
+#define BS_APP_WIN_GPU_MAX_PRESETS 8u
 
 typedef struct bs_app_sys_info {
     char     cpu_brand[128];
@@ -62,6 +63,13 @@ typedef struct bs_app_sys_info {
     uint64_t temper_hw_features;
     uint64_t temper_sw_emul_features;
     uint64_t temper_fenced_off_features;
+    /* Resolved Windows/guest GPU identity (auto hardware-equivalent or explicit override) */
+    char     win_gpu_id[32];
+    char     win_gpu_name[64];
+    uint32_t win_gpu_vendor_id;
+    uint32_t win_gpu_device_id;
+    uint32_t win_gpu_is_overridden;
+    uint64_t win_gpu_vram_bytes;
 } bs_app_sys_info_t;
 
 typedef enum bs_app_step_sev {
@@ -110,6 +118,10 @@ int bs_app_probe_system(bs_app_sys_info_t *out);
  * via `bs_forge_temper_resolve_v1` (zero hardcoded chip tables in BlacksmithApp). */
 int bs_app_list_temper_presets(bs_temper_preset_info_t *out, uint32_t cap,
                                uint32_t *out_count);
+
+/* Lists built-in Windows GPU Temper presets (RTX 5060 / 5070 / 5080) from `blacksmith.bsmith`. */
+int bs_app_list_win_gpu_presets(bs_temper_win_gpu_preset_t *out, uint32_t cap,
+                                uint32_t *out_count);
 
 /* Runs a REAL headless Blacksmith pre-flight boot sequence:
  *   1. Static Patron capability-graph validation

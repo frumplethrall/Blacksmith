@@ -87,6 +87,12 @@ static void rt_fill_temper(bs_app_sys_info_t *out, const bs_temper_profile_t *tp
     out->temper_hw_features         = tp->hw_features;
     out->temper_sw_emul_features    = tp->sw_emul_features;
     out->temper_fenced_off_features = tp->fenced_off_features;
+    rt_copy_str(out->win_gpu_id, sizeof(out->win_gpu_id), tp->win_gpu.win_gpu_id);
+    rt_copy_str(out->win_gpu_name, sizeof(out->win_gpu_name), tp->win_gpu.gpu_name);
+    out->win_gpu_vendor_id     = tp->win_gpu.vendor_id;
+    out->win_gpu_device_id     = tp->win_gpu.device_id;
+    out->win_gpu_is_overridden = tp->win_gpu.is_overridden;
+    out->win_gpu_vram_bytes    = tp->win_gpu.effective_vram_bytes;
 }
 
 int bs_app_list_temper_presets(bs_temper_preset_info_t *out, uint32_t cap,
@@ -97,6 +103,17 @@ int bs_app_list_temper_presets(bs_temper_preset_info_t *out, uint32_t cap,
     (void)bs_mem_zero(NULL, &vt, sizeof(vt));
     if (bs_forge_temper_resolve_v1(&vt) != 0 || !vt.list_presets) return BS_APP_ERR_STAGE_FAILED;
     *out_count = vt.list_presets(out, cap);
+    return BS_APP_OK;
+}
+
+int bs_app_list_win_gpu_presets(bs_temper_win_gpu_preset_t *out, uint32_t cap,
+                                uint32_t *out_count) {
+    if (!out_count) return BS_APP_ERR_INVALID;
+    *out_count = 0u;
+    bs_forge_temper_contract_v1_t vt;
+    (void)bs_mem_zero(NULL, &vt, sizeof(vt));
+    if (bs_forge_temper_resolve_v1(&vt) != 0 || !vt.list_win_gpu_presets) return BS_APP_ERR_STAGE_FAILED;
+    *out_count = vt.list_win_gpu_presets(out, cap);
     return BS_APP_OK;
 }
 
