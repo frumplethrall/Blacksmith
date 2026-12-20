@@ -41,5 +41,12 @@ int main(void) {
     (void)bs_app_patrons_autofix(m);
     CHECK(bs_app_selftest_preflight(m, &al) == 1 && al.err_kind == BS_SELFTEST_ERR_MISSING_DEP && strstr(al.body, "feature.overlay"), "S3 .test req alert");
     bs_app_patrons_destroy(m); (void)bs_os_remove_tree(dir); (void)bs_os_unlink(cf);
+    char rp[256]; snprintf(rp, sizeof(rp), "/tmp/bs_st_rep_%d.txt", bs_os_pid());
+    bs_selftest_showcase_cfg_t cfg = { (uint32_t)sizeof(cfg), 256u, 256u, 0u, 2u, 100u, 0u, NULL, NULL, NULL };
+    bs_selftest_showcase_report_t rep;
+    CHECK(bs_app_selftest_run_to_file(&cfg, rp) == 0 && bs_app_selftest_read_report(rp, &rep) == 0 &&
+          rep.passed == 1u && rep.stage_count == 1u && rep.stages[0].passed == 1u &&
+          rep.stages[0].non_black_texels > 0u, "S4 headless showcase & report round-trip");
+    (void)bs_os_unlink(rp);
     return g_fails ? 1 : 0;
 }

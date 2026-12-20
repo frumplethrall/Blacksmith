@@ -45,7 +45,7 @@ FW_APP         := -framework AppKit -framework Foundation -framework SwiftUI -fr
 APP_RPATHS     := -Wl,-rpath,@executable_path/../Resources/runtime/bin
 
 APP_C_SRCS     := src/bs_app_config.c src/bs_app_vdf.c src/bs_app_layers.c src/bs_app_installer.c src/bs_app_patrons.c \
-                  src/bs_app_runtime.c src/bs_app_selftest.c src/bs_app_diagnostics.c src/bs_app_dev.c src/bs_app_updates.c
+                  src/bs_app_runtime.c src/bs_app_selftest.c src/bs_app_selftest_io.c src/bs_app_diagnostics.c src/bs_app_dev.c src/bs_app_updates.c
 APP_C_OBJS     := $(patsubst src/%.c,$(OBJ)/app_%.o,$(APP_C_SRCS))
 APP_SWIFT_SRCS := src/bs_app_main.swift src/bs_app_theme.swift src/bs_app_model.swift \
                   src/bs_app_config_model.swift src/bs_app_model_layers.swift src/bs_app_hotkeys_view.swift \
