@@ -148,8 +148,7 @@ internal extension BSAppModel {
         let ad = appDataDir
         let sa = selfAppPath
         let av = appVersion
-        opGroup.enter()
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        DispatchQueue.global(qos: .userInitiated).async(group: opGroup) { [weak self] in
             var parsed: [BSUpdateItem] = []
             var alerts: UInt32 = 0
             var checkedAt = ""
@@ -183,9 +182,7 @@ internal extension BSAppModel {
             }
 
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                defer { self.opGroup.leave() }
-                if self.terminating { return }
+                guard let self, !self.terminating else { return }
                 self.updatesChecking = false
                 if !parsed.isEmpty {
                     self.updateItems = parsed
@@ -223,8 +220,7 @@ internal extension BSAppModel {
         let kind = item.kind
         let itemId = item.id
         let repoArg = repoOverride ?? ""
-        opGroup.enter()
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        DispatchQueue.global(qos: .userInitiated).async(group: opGroup) { [weak self] in
             var ok = false
             var msg = ""
             if let buf = appAllocZeroed(CChar.self, count: 512) {
@@ -245,9 +241,7 @@ internal extension BSAppModel {
                 msg = String(cString: buf)
             }
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                defer { self.opGroup.leave() }
-                if self.terminating { return }
+                guard let self, !self.terminating else { return }
                 self.activeInstallKey = ""
                 if ok {
                     self.refreshAllSync()
@@ -270,8 +264,7 @@ internal extension BSAppModel {
         customRepoStatus = "Checking blacksmith-source.json on GitHub…"
         customRepoPreview = nil
         let sa = selfAppPath
-        opGroup.enter()
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        DispatchQueue.global(qos: .userInitiated).async(group: opGroup) { [weak self] in
             var found: BSUpdateItem? = nil
             var errMsg = ""
             if let raw = appAllocZeroed(bs_app_update_item_t.self),
@@ -292,9 +285,7 @@ internal extension BSAppModel {
                 }
             }
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                defer { self.opGroup.leave() }
-                if self.terminating { return }
+                guard let self, !self.terminating else { return }
                 self.customRepoBusy = false
                 if let item = found {
                     self.customRepoPreview = item
