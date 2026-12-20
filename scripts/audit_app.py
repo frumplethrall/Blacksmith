@@ -19,6 +19,9 @@ RAW_MEM_RE = re.compile(
     r"(?:^|[^A-Za-z0-9_])(memcpy|memmove|memset|malloc|calloc|realloc|free)\s*\("
 )
 SWIFT_UNSAFE_ZERO_IDX_RE = re.compile(r"\.[A-Za-z_][A-Za-z0-9_]*\s*\[\s*0\s*\]")
+SWIFT_NSWINDOW_INIT_RE = re.compile(r"\bNSWindow\s*\(")
+SWIFT_RELEASED_FALSE_RE = re.compile(r"\.isReleasedWhenClosed\s*=\s*false\b")
+SWIFT_OPGROUP_MANUAL_RE = re.compile(r"\bopGroup\.(?:enter|leave)\s*\(")
 SWIFT_UI_VIEW_FILES = (
     "src/bs_app_tabs_core.swift",
     "src/bs_app_tabs_tools.swift",
@@ -87,9 +90,22 @@ def verify_source_text(rel: str, text: str) -> list[str]:
                 errs.append(f"{rel}:{ln_no}: raw libc mem/heap call (use bs_mem_host_* / bs_mem_*)")
     if rel.startswith("src/") and rel.endswith(".swift"):
         cleaned = strip_c_comments(text)
-        for ln_no, ln in enumerate(cleaned.splitlines(), 1):
+        lines = cleaned.splitlines()
+        for ln_no, ln in enumerate(lines, 1):
             if SWIFT_UNSAFE_ZERO_IDX_RE.search(ln):
                 errs.append(f"{rel}:{ln_no}: unchecked '[0]' Swift subscript (use .first instead)")
+            if SWIFT_NSWINDOW_INIT_RE.search(ln):
+                window_block = "\n".join(lines[ln_no - 1:ln_no + 15])
+                if not SWIFT_RELEASED_FALSE_RE.search(window_block):
+                    errs.append(
+                        f"{rel}:{ln_no}: programmatic NSWindow must set isReleasedWhenClosed = false "
+                        "(prevents AppKit over-release / EXC_BAD_ACCESS under Swift ARC)"
+                    )
+            if SWIFT_OPGROUP_MANUAL_RE.search(ln):
+                errs.append(
+                    f"{rel}:{ln_no}: manual opGroup.enter()/leave() forbidden "
+                    "(use .async(group: opGroup) so leave() cannot deadlock on DispatchQueue.main)"
+                )
             if rel in SWIFT_UI_VIEW_FILES and SWIFT_RAW_UI_PATH_RE.search(ln):
                 errs.append(f"{rel}:{ln_no}: raw unredacted filesystem path in UI view (wrap with model.displayPath(...))")
     if rel.startswith("include/") and rel.endswith(".h"):
@@ -209,6 +225,14 @@ def run_self_test():
         sys.exit("[FAIL] audit_app self-test: missed unchecked Swift [0] subscript")
     if verify_source_text("src/view.swift", "let x = model.nibbles.first?.fullPath ?? \"\"\n"):
         sys.exit("[FAIL] audit_app self-test: false positive on safe .first access")
+    if not verify_source_text("src/main.swift", "let w = NSWindow(contentRect: r, styleMask: s, backing: .buffered, defer: false)\nw.delegate = self\n"):
+        sys.exit("[FAIL] audit_app self-test: missed programmatic NSWindow without isReleasedWhenClosed = false")
+    if verify_source_text("src/main.swift", "let w = NSWindow(contentRect: r, styleMask: s, backing: .buffered, defer: false)\nw.isReleasedWhenClosed = false\nw.delegate = self\n"):
+        sys.exit("[FAIL] audit_app self-test: false positive on NSWindow with isReleasedWhenClosed = false")
+    if not verify_source_text("src/upd.swift", "opGroup.enter()\nDispatchQueue.main.async { self.opGroup.leave() }\n"):
+        sys.exit("[FAIL] audit_app self-test: missed manual opGroup.enter()/leave()")
+    if verify_source_text("src/upd.swift", "DispatchQueue.global(qos: .userInitiated).async(group: opGroup) {}\n"):
+        sys.exit("[FAIL] audit_app self-test: false positive on async(group: opGroup)")
     if not verify_source_text("src/bs_app_tabs_core.swift", 'Text("Config: \\(model.patronsConfPath)")\n'):
         sys.exit("[FAIL] audit_app self-test: missed raw unredacted path interpolation in SwiftUI view")
     if not verify_source_text("src/bs_app_tabs_tools.swift", "Text(game.blacksmithDir)\n"):
