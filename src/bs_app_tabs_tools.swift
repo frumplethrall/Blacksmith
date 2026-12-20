@@ -1037,7 +1037,7 @@ internal struct BSLogsAndCacheTab: View {
     private func triggerNibblerPeek() {
         nibblerPeekGen &+= 1
         let gen = nibblerPeekGen
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.58)) {
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
             nibblerPeeking = true
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
