@@ -152,6 +152,8 @@ test: audit | $(TBIN)
 	$(TBIN)/test_bs_app_patrons
 	$(BS_CC) $(CFLAGS_TEST) tests/test_bs_app_runtime.c $(APP_C_OBJS) "$(BS_SDK_HOST_LIB)" "-Wl,-rpath,$(BS_SDK_LIBDIR_ABS)" -o $(TBIN)/test_bs_app_runtime
 	$(TBIN)/test_bs_app_runtime
+	$(BS_CC) $(CFLAGS_TEST) tests/test_bs_app_selftest.c $(APP_C_OBJS) "$(BS_SDK_HOST_LIB)" "-Wl,-rpath,$(BS_SDK_LIBDIR_ABS)" -o $(TBIN)/test_bs_app_selftest
+	$(TBIN)/test_bs_app_selftest
 	$(BS_CC) $(CFLAGS_TEST) tests/test_bs_app_diagnostics.c $(APP_C_OBJS) "$(BS_SDK_HOST_LIB)" "-Wl,-rpath,$(BS_SDK_LIBDIR_ABS)" -o $(TBIN)/test_bs_app_diagnostics
 	$(TBIN)/test_bs_app_diagnostics
 	$(BS_CC) $(CFLAGS_TEST) tests/test_bs_app_dev.c $(APP_C_OBJS) "$(BS_SDK_HOST_LIB)" "-Wl,-rpath,$(BS_SDK_LIBDIR_ABS)" -o $(TBIN)/test_bs_app_dev
