@@ -40,5 +40,45 @@ extension BSAppModel {
         hotkeysConfPath  = "\(configDir)/hotkeys.conf"
         var c = cfg
         bs_app_config_apply_env(&c)
+        refreshConfigRows()
+    }
+
+    internal func formatConfigDisplay(_ absPath: String) -> String {
+        guard !absPath.isEmpty, let buf = appAllocZeroed(CChar.self, count: 512) else { return absPath }
+        defer { bs_mem_host_free(nil, buf) }
+        var copy = configPaths
+        let rc: Int32 = withUnsafePointer(to: &copy) { cPtr in
+            absPath.withCString { bs_shopkeep_config_format_display(cPtr, $0, buf, 512) }
+        }
+        let s = String(cString: buf)
+        return (rc == BS_CONFIG_OK && !s.isEmpty) ? s : bsDisplayPath(absPath, homeDir: homeDir)
+    }
+
+    internal func redactConfigText(_ text: String) -> String {
+        guard !text.isEmpty else { return text }
+        let cap = max(512, text.utf8.count * 2 + 64)
+        guard let buf = appAllocZeroed(CChar.self, count: cap) else { return bsRedactHomePaths(text, homeDir: homeDir) }
+        defer { bs_mem_host_free(nil, buf) }
+        var copy = configPaths
+        let rc: Int32 = withUnsafePointer(to: &copy) { cPtr in
+            text.withCString { bs_shopkeep_config_redact_text(cPtr, $0, buf, cap) }
+        }
+        return (rc == BS_CONFIG_OK) ? String(cString: buf) : bsRedactHomePaths(text, homeDir: homeDir)
+    }
+
+    internal func refreshConfigRows() {
+        var rows: [BSConfigFolderRow] = []
+        for idx in 0..<Int(BS_CONFIG_DIR_COUNT.rawValue) {
+            let k = bs_config_dir_kind_t(rawValue: UInt32(idx))
+            let key = bs_shopkeep_config_dir_key(k).map { String(cString: $0) } ?? ""
+            let label = bs_shopkeep_config_dir_label(k).map { String(cString: $0) } ?? key
+            rows.append(BSConfigFolderRow(
+                kind: UInt32(idx), key: key, label: label,
+                displayValue: formatConfigDisplay(Self.readConfigDir(configPaths, k)),
+                isCustom: (configPaths.custom_mask & (UInt32(1) << UInt32(idx))) != 0,
+                isPrimary: idx < Int(BS_CONFIG_PRIMARY_DIR_COUNT)
+            ))
+        }
+        configFolders = rows
     }
 }

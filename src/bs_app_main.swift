@@ -63,7 +63,7 @@ private func envString(_ key: String) -> String? {
     }
 }
 
-private func appIsSteamRunning(_ cbCtx: UnsafeMutableRawPointer?) -> Int32 {
+internal func appIsSteamRunning(_ cbCtx: UnsafeMutableRawPointer?) -> Int32 {
     _ = cbCtx
     return autoreleasepool {
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier: AppConst.steamBundleId)

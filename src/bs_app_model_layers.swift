@@ -85,7 +85,7 @@ extension BSAppModel {
     // MARK: - Single-Source Home Path Display & Redaction
 
     func displayPath(_ path: String) -> String {
-        bsDisplayPath(path, homeDir: homeDir)
+        formatConfigDisplay(path)
     }
 
     func shellPath(_ path: String) -> String {
@@ -93,7 +93,7 @@ extension BSAppModel {
     }
 
     func redactHome(_ text: String) -> String {
-        bsRedactHomePaths(text, homeDir: homeDir)
+        redactConfigText(text)
     }
 
     func redactHomeForShell(_ text: String) -> String {
