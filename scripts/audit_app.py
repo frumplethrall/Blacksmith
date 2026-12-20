@@ -29,6 +29,7 @@ SWIFT_UI_VIEW_FILES = (
     "src/bs_app_tab_dev.swift",
     "src/bs_app_tab_config.swift",
     "src/bs_app_modals.swift",
+    "src/bs_app_selftest_ui.swift",
     "src/bs_app_hotkeys_view.swift",
     "src/bs_app_temper_view.swift",
     "src/bs_app_updates_ui.swift",

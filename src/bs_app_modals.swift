@@ -16,14 +16,14 @@ internal struct BSModalOverlayHost: View {
                 .opacity(0.78)
                 .ignoresSafeArea()
                 .onTapGesture {
-                    if !model.preflight.running { model.activeModal = .none }
+                    if !model.preflight.running && !model.testBuild.running { model.activeModal = .none }
                 }
 
             switch model.activeModal {
             case .preflight:
                 BSPreflightModal(model: model)
             case .testBuild:
-                EmptyView()
+                BSTestBuildModal(model: model)
             case .about:
                 BSAboutModal(model: model)
             case .compatSnippet:

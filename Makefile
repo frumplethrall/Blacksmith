@@ -48,7 +48,7 @@ APP_C_SRCS     := src/bs_app_config.c src/bs_app_vdf.c src/bs_app_layers.c src/b
                   src/bs_app_runtime.c src/bs_app_selftest.c src/bs_app_selftest_io.c src/bs_app_diagnostics.c src/bs_app_dev.c src/bs_app_updates.c
 APP_C_OBJS     := $(patsubst src/%.c,$(OBJ)/app_%.o,$(APP_C_SRCS))
 APP_SWIFT_SRCS := src/bs_app_main.swift src/bs_app_theme.swift src/bs_app_model.swift \
-                  src/bs_app_config_model.swift src/bs_app_model_layers.swift src/bs_app_selftest.swift src/bs_app_hotkeys_view.swift \
+                  src/bs_app_config_model.swift src/bs_app_model_layers.swift src/bs_app_selftest.swift src/bs_app_selftest_ui.swift src/bs_app_hotkeys_view.swift \
                   src/bs_app_updates_ui.swift \
                   src/bs_app_tabs_core.swift src/bs_app_tabs_tools.swift \
                   src/bs_app_temper_view.swift src/bs_app_tab_dev.swift src/bs_app_tab_config.swift src/bs_app_modals.swift
