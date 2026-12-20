@@ -504,8 +504,8 @@ internal struct BSNibblerPeekSprite: View {
                     .interpolation(.none)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .frame(width: 38, height: 30)
-                    .offset(y: peeking ? 2 : 32)
+                    .frame(width: 35, height: 28)
+                    .offset(y: peeking ? -1 : 29)
             }
         }
         .accessibilityHidden(true)

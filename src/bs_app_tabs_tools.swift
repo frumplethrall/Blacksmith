@@ -1064,9 +1064,9 @@ internal struct BSLogsAndCacheTab: View {
                 .buttonStyle(BSButtonStyle(kind: .filter(model.logsSubView == .nibbler)))
                 .background(alignment: .top) {
                     BSNibblerPeekSprite(peeking: nibblerPeeking)
-                        .frame(width: 48, height: 32, alignment: .bottom)
+                        .frame(width: 44, height: 32, alignment: .bottom)
                         .clipped()
-                        .offset(y: -29)
+                        .offset(y: -31)
                         .allowsHitTesting(false)
                 }
                 Button("Blacksmith Cache (\(model.cacheFiles.count))") {
