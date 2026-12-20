@@ -141,10 +141,11 @@ private struct BSCommandBar: View {
             .buttonStyle(BSButtonStyle(kind: .secondary))
             .disabled(model.undoCount == 0)
 
-            Button("▶ Launch Test") {
-                model.runPreflightTest()
+            Button("▶ Test Build") {
+                model.runTestBuild(windowed: true)
             }
             .buttonStyle(BSButtonStyle(kind: .primary))
+            .disabled(model.testBuild.running)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
@@ -249,8 +250,9 @@ internal struct BSOverviewTab: View {
                 }
                 .buttonStyle(BSButtonStyle(kind: .secondary))
                 .disabled(model.updatesChecking)
-                Button("▶ Run Launch Test") { model.runPreflightTest() }
+                Button("▶ Test Build") { model.runTestBuild(windowed: true) }
                     .buttonStyle(BSButtonStyle(kind: .primary))
+                    .disabled(model.testBuild.running)
             }
         }
 
@@ -566,6 +568,9 @@ internal struct BSBootOrderTab: View {
                 Button("Fix Order Automatically") { model.autoFixBootOrder() }
                     .buttonStyle(BSButtonStyle(kind: .secondary))
                     .disabled(model.patrons.isEmpty)
+                Button("▶ Test Build") { model.runTestBuild(windowed: true) }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+                    .disabled(model.testBuild.running)
                 Button("+ Import .patron…") { model.promptImportPatronPanel() }
                     .buttonStyle(BSButtonStyle(kind: .primary))
             }
@@ -695,6 +700,11 @@ internal struct BSBootOrderTab: View {
                             Text("Requires: \(sel.requires.isEmpty ? "None (loads directly onto Forge)" : sel.requires.joined(separator: ", "))")
                                 .font(.system(size: 12))
                                 .foregroundStyle(BSTheme.ice)
+                            if sel.testMeta.hasTest {
+                                Text("Self-Test (.test): \(sel.testMeta.kind.uppercased()) · \(sel.testMeta.name)\(sel.testMeta.desc.isEmpty ? "" : " — \(sel.testMeta.desc)")")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(BSTheme.sky)
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -784,6 +794,9 @@ internal struct BSBootOrderTab: View {
                         )
                     } else {
                         BSStatusBadge(text: "ACTIVE", tone: .ok)
+                    }
+                    if patron.testMeta.hasTest {
+                        BSStatusBadge(text: ".TEST", tone: .sky)
                     }
                     if model.techDetails {
                         let provStr = patron.provides.isEmpty ? patron.filename : patron.provides.joined(separator: ", ")

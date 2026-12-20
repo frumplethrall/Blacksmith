@@ -390,7 +390,8 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
         // File Menu
         let fileItem = NSMenuItem()
         let fileMenu = NSMenu(title: "File")
-        fileMenu.addItem(makeItem("Run Pre-Flight Launch Test…", action: #selector(onMenuLaunchTest(_:)), key: "r"))
+        fileMenu.addItem(makeItem("Run Live Test Build…", action: #selector(onMenuTestBuild(_:)), key: "r"))
+        fileMenu.addItem(makeItem("Run Headless Pre-Flight Check…", action: #selector(onMenuLaunchTest(_:)), key: ""))
         fileMenu.addItem(makeItem("Import .patron Bundle…", action: #selector(onMenuImportPatron(_:)), key: "i"))
         fileMenu.addItem(makeItem("Add Game Folder…", action: #selector(onMenuAddGame(_:)), key: "o"))
         fileItem.submenu = fileMenu
@@ -479,6 +480,7 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
     }
 
     @objc private func onMenuAbout(_ sender: Any?) { _ = sender; model.activeModal = .about }
+    @objc private func onMenuTestBuild(_ sender: Any?) { _ = sender; model.runTestBuild(windowed: true) }
     @objc private func onMenuLaunchTest(_ sender: Any?) { _ = sender; model.runPreflightTest() }
     @objc private func onMenuImportPatron(_ sender: Any?) { _ = sender; model.promptImportPatronPanel() }
     @objc private func onMenuAddGame(_ sender: Any?) { _ = sender; model.activeTab = .logs; model.promptAddGameFolder() }
@@ -585,6 +587,7 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
 
     func applicationWillTerminate(_ notification: Notification) {
         _ = notification
+        model.cancelTestBuildIfRunning()
         model.markTerminating()
         techCancellable?.cancel()
         techCancellable = nil
