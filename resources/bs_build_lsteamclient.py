@@ -8,7 +8,9 @@ and mechanically verifies ___wine_guest_ptr linkage before installation.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -102,3 +104,90 @@ def assemble_patched_source(proton_base: Path, np_dir: Path, src_dir: Path) -> N
     with (np_dir / "serialized005.patch").open("rb") as pf:
         subprocess.run(["/usr/bin/patch", "-p1", "--batch", "--forward", "-s"], cwd=str(src_dir), stdin=pf, check=True)
     apply_guest_window_patches(src_dir)
+
+
+def parse_makefile_cpp_list(makefile_in: Path) -> list[str]:
+    pat = re.compile(r"^\s*([A-Za-z0-9_]+\.cpp)\s*\\*\s*$")
+    return [m.group(1) for ln in makefile_in.read_text(encoding="utf-8").splitlines() if (m := pat.match(ln))]
+
+
+def _cmd_out(cmd: list[str]) -> str:
+    res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    return res.stdout + res.stderr
+
+
+def verify_lsteamclient_so(so: Path) -> None:
+    if not so.is_file():
+        raise RuntimeError(f"Missing built lsteamclient.so: {so}")
+    arch = _cmd_out(["/usr/bin/lipo", "-archs", str(so)]).strip()
+    if arch != "arm64":
+        raise RuntimeError(f"Expected arm64 lsteamclient.so, got {arch}")
+    if so.stat().st_size <= 1_000_000:
+        raise RuntimeError(f"lsteamclient.so unexpectedly small ({so.stat().st_size} bytes)")
+    if "linker-signed" not in _cmd_out(["/usr/bin/codesign", "-dv", str(so)]):
+        raise RuntimeError("lsteamclient.so is not linker-signed")
+    undef = _cmd_out(["/usr/bin/nm", "-u", str(so)])
+    for sym in ("___wine_guest_ptr", "___wine_guest_u64_ptr"):
+        if sym not in undef:
+            raise RuntimeError(f"lsteamclient.so missing required import {sym}")
+    dis = _cmd_out(["/usr/bin/otool", "-tV", str(so)]).splitlines()
+    in_fn, found_call = False, False
+    for ln in dis:
+        if ln.startswith("_wow64_steamclient_init:"):
+            in_fn = True
+        elif in_fn and re.match(r"^_[A-Za-z0-9_]+:", ln):
+            break
+        elif in_fn and "___wine_guest_ptr" in ln:
+            found_call = True
+            break
+    if not found_call:
+        raise RuntimeError("_wow64_steamclient_init does not call ___wine_guest_ptr")
+
+
+def build_lsteamclient(wine_src: Path, wine_build: Path, out_so: Path,
+                       dl_dir: Path, jobs: int, min_ver: str = "15.0") -> Path:
+    ntdll_so = wine_build / "dlls" / "ntdll" / "ntdll.so"
+    for req in (wine_src / "include" / "wine" / "guest_window.h", wine_build / "include" / "config.h", ntdll_so):
+        if not req.is_file():
+            raise RuntimeError(f"Missing Wine build prerequisite for lsteamclient.so: {req}")
+    if "___wine_guest_ptr" not in _cmd_out(["/usr/bin/nm", "-gU", str(ntdll_so)]):
+        raise RuntimeError(f"{ntdll_so} does not export ___wine_guest_ptr")
+    proton_base = fetch_proton_lsteamclient(dl_dir)
+    np_dir = fetch_notproton_overlay(dl_dir)
+    work = out_so.parent / ".lsteamclient_work"
+    src_dir, obj_dir = work / "src", work / "obj"
+    try:
+        assemble_patched_source(proton_base, np_dir, src_dir)
+        obj_dir.mkdir(parents=True, exist_ok=True)
+        cpps = parse_makefile_cpp_list(src_dir / "Makefile.in")
+        if not cpps:
+            raise RuntimeError("No .cpp units found in lsteamclient Makefile.in")
+        log(f"  Compiling {len(cpps)} guest_window-aware lsteamclient units (-j{jobs})...")
+        base_flags = [
+            "/usr/bin/clang++", "-arch", "arm64", f"-mmacosx-version-min={min_ver}",
+            "-Werror=unguarded-availability-new", "-Wno-macro-redefined",
+            "-Wno-deprecated-declarations", "-Wno-format",
+            f"-I{src_dir}", f"-I{wine_build / 'include'}", f"-I{wine_src / 'include'}",
+            "-D__WINESRC__", "-DSTEAM_API_EXPORTS", "-Dprivate=public", "-Dprotected=public",
+            "-DWINE_UNIX_LIB", "-fPIC", "-fasynchronous-unwind-tables", "-g", "-O2",
+        ]
+        def _compile(cpp: str) -> Path:
+            obj = obj_dir / (Path(cpp).stem + ".o")
+            subprocess.run([*base_flags, "-c", str(src_dir / cpp), "-o", str(obj)], check=True)
+            return obj
+        with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+            objs = list(pool.map(_compile, cpps))
+        out_so.parent.mkdir(parents=True, exist_ok=True)
+        part = out_so.with_name(out_so.name + ".part")
+        subprocess.run([
+            "/usr/bin/clang", "-arch", "arm64", f"-mmacosx-version-min={min_ver}", "-dynamiclib",
+            "-install_name", "@rpath/lsteamclient.so", "-Wl,-rpath,@loader_path/",
+            *(str(o) for o in objs), str(ntdll_so), "-lc++", "-Wl,-undefined,dynamic_lookup",
+            "-o", str(part),
+        ], check=True)
+        verify_lsteamclient_so(part)
+        part.replace(out_so)
+        log(f"[OK] Built & verified guest_window lsteamclient.so ({out_so.stat().st_size} bytes)")
+        return out_so
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
