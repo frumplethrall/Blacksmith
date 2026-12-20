@@ -43,6 +43,43 @@ internal struct BSConfigTab: View {
             }
 
             card {
+                let activeName = model.sysInfo.winGpuName.isEmpty ? "Resolving…" : model.sysInfo.winGpuName
+                let vramGb = model.sysInfo.winGpuVramBytes / (1024 * 1024 * 1024)
+                let pciTag = model.sysInfo.winGpuVendorId != 0
+                    ? String(format: "%@ · 0x%04X:0x%04X · %llu GiB", activeName, model.sysInfo.winGpuVendorId, model.sysInfo.winGpuDeviceId, vramGb)
+                    : activeName
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text("Windows GPU Temper")
+                                .font(.system(size: 14, weight: .bold)).foregroundStyle(BSTheme.textPrimary)
+                            BSStatusBadge(
+                                text: model.winGpuSelection.isEmpty ? "AUTO EQUIVALENT" : "OVERRIDE",
+                                tone: model.winGpuSelection.isEmpty ? .ok : .warn
+                            )
+                        }
+                        Text("Single source of truth for the NVIDIA GPU reported to Windows games across Vulkan, Direct3D, DXGI, and upscaler Patrons.")
+                            .font(.system(size: 11.5)).foregroundStyle(BSTheme.textSecondary)
+                        BSMonoPill(text: pciTag, fg: model.winGpuSelection.isEmpty ? BSTheme.ice : BSTheme.statusWarn)
+                    }
+                    Spacer(minLength: 8)
+                    Picker("Windows GPU Temper", selection: Binding(
+                        get: { model.winGpuSelection },
+                        set: { model.setWinGpuTemper($0) }
+                    )) {
+                        Text("Auto (Hardware Equivalent)").tag("")
+                        ForEach(model.winGpuPresets) { p in
+                            Text("\(p.displayName) (\(p.vramGb) GB)").tag(p.winGpuId)
+                        }
+                    }
+                    .labelsHidden().frame(width: 240)
+                    Button("Reset Auto") { model.setWinGpuTemper("") }
+                        .buttonStyle(BSButtonStyle(kind: .secondary))
+                        .disabled(model.winGpuSelection.isEmpty)
+                }
+            }
+
+            card {
                 Text("PRIMARY FOLDER LOCATIONS (HOT-CONFIGURABLE)")
                     .font(.system(size: 11, weight: .bold)).foregroundStyle(BSTheme.textMuted)
                 ForEach(model.configFolders.filter(\.isPrimary)) { row in

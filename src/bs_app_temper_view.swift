@@ -164,6 +164,15 @@ internal struct BSTemperPanel: View {
                     )
                     .font(.system(size: 12))
                     .foregroundStyle(BSTheme.textSecondary)
+                    if !sys.winGpuName.isEmpty {
+                        let wgText = String(format: "Windows GPU: %@ (0x%04X:0x%04X · %llu GiB)", sys.winGpuName,
+                                            sys.winGpuVendorId, sys.winGpuDeviceId, sys.winGpuVramBytes / (1024 * 1024 * 1024))
+                        HStack(spacing: 6) {
+                            BSMonoPill(text: wgText, fg: sys.winGpuIsOverridden ? BSTheme.statusWarn : BSTheme.ice)
+                            BSStatusBadge(text: sys.winGpuIsOverridden ? "GPU OVERRIDE" : "AUTO EQUIVALENT",
+                                          tone: sys.winGpuIsOverridden ? .warn : .sky)
+                        }
+                    }
                 }
 
                 Spacer(minLength: 8)
