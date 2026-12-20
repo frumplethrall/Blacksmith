@@ -90,6 +90,9 @@ internal struct BSAppSysInfo {
     var temperHwFeatures: UInt64 = 0
     var temperSwEmulFeatures: UInt64 = 0
     var temperFencedOffFeatures: UInt64 = 0
+    var winGpuId: String = ""; var winGpuName: String = ""
+    var winGpuVendorId: UInt32 = 0; var winGpuDeviceId: UInt32 = 0
+    var winGpuIsOverridden: Bool = false; var winGpuVramBytes: UInt64 = 0
 }
 
 internal struct BSTemperPresetRow: Identifiable, Equatable {
@@ -285,6 +288,8 @@ internal final class BSAppModel: ObservableObject {
     internal var hotkeysConfPath: String = ""
     @Published var configFolders: [BSConfigFolderRow] = []
     @Published var configStatusMessage: String = ""
+    @Published var winGpuPresets: [BSWinGpuPresetRow] = []
+    @Published var winGpuSelection: String = ""
     let appVersion: String
     let hostVersion: String
     let hostAbiGen: UInt32
@@ -410,6 +415,7 @@ internal final class BSAppModel: ObservableObject {
         refreshAllSync()
         loadDoorwaysSync()
         loadTemperPresetsSync()
+        loadWinGpuPresetsSync()
         loadDevFlagsSync()
         probeSystemAsync()
         probeSdkAsync()
@@ -507,7 +513,13 @@ internal final class BSAppModel: ObservableObject {
                 maxColorBppPerSample: raw.pointee.max_color_bpp_per_sample,
                 temperHwFeatures: raw.pointee.temper_hw_features,
                 temperSwEmulFeatures: raw.pointee.temper_sw_emul_features,
-                temperFencedOffFeatures: raw.pointee.temper_fenced_off_features
+                temperFencedOffFeatures: raw.pointee.temper_fenced_off_features,
+                winGpuId: Self.readWinGpuStr(base, offset: MemoryLayout<bs_app_sys_info_t>.offset(of: \.win_gpu_id), cap: 32),
+                winGpuName: Self.readWinGpuStr(base, offset: MemoryLayout<bs_app_sys_info_t>.offset(of: \.win_gpu_name), cap: 64),
+                winGpuVendorId: raw.pointee.win_gpu_vendor_id,
+                winGpuDeviceId: raw.pointee.win_gpu_device_id,
+                winGpuIsOverridden: raw.pointee.win_gpu_is_overridden != 0,
+                winGpuVramBytes: raw.pointee.win_gpu_vram_bytes
             )
             DispatchQueue.main.async { [weak self] in
                 guard let self, !self.terminating else { return }

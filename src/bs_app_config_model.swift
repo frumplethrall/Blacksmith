@@ -12,7 +12,15 @@ internal struct BSConfigFolderRow: Identifiable, Equatable {
     let isCustom: Bool; let isPrimary: Bool
 }
 
+internal struct BSWinGpuPresetRow: Identifiable, Equatable {
+    var id: String { winGpuId }
+    let winGpuId: String; let displayName: String; let vendorId: UInt32; let deviceId: UInt32; let vramGb: UInt32
+}
+
 extension BSAppModel {
+    nonisolated internal static func readWinGpuStr(_ base: UnsafeRawPointer, offset: Int?, cap: Int) -> String {
+        offset.map { appReadBoundedCString(base, offset: $0, maxLen: cap) } ?? ""
+    }
     nonisolated internal static func readConfigDir(_ cfg: bs_config_paths_t, _ kind: bs_config_dir_kind_t) -> String {
         var copy = cfg
         return withUnsafePointer(to: &copy) { bs_shopkeep_config_get_dir($0, kind).map { String(cString: $0) } ?? "" }
@@ -40,6 +48,9 @@ extension BSAppModel {
         hotkeysConfPath  = "\(configDir)/hotkeys.conf"
         var c = cfg
         bs_app_config_apply_env(&c)
+        winGpuSelection = withUnsafeBytes(of: c.win_gpu_temper) { buf in
+            buf.baseAddress.map { appReadBoundedCString($0, offset: 0, maxLen: Int(BS_CONFIG_TEMPER_MAX)) } ?? ""
+        }
         refreshConfigRows()
     }
 
@@ -100,7 +111,7 @@ extension BSAppModel {
         }
         if let np = newPat { let old = patronsMgr; patronsMgr = np; bs_app_patrons_destroy(old) }
         if let ni = newInst { let old = inst; inst = ni; bs_app_installer_destroy(old) }
-        refreshAllSync(); loadDevFlagsSync(); probeSdkAsync(); checkUpdatesAsync(silent: true)
+        refreshAllSync(); loadDevFlagsSync(); probeSystemAsync(); probeSdkAsync(); checkUpdatesAsync(silent: true)
         configStatusMessage = status
         showToast(status, canUndo: false)
     }
@@ -150,5 +161,45 @@ extension BSAppModel {
         panel.title = "Choose \(label)"
         panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url { setConfigFolder(kind: kind, newPath: url.path) }
+    }
+
+    internal func loadWinGpuPresetsSync() {
+        let cap = Int(BS_APP_WIN_GPU_MAX_PRESETS)
+        guard let buf = appAllocZeroed(bs_temper_win_gpu_preset_t.self, count: cap) else { return }
+        defer { bs_mem_host_free(nil, buf) }
+        var cnt: UInt32 = 0
+        guard bs_app_list_win_gpu_presets(buf, UInt32(cap), &cnt) == BS_APP_OK.rawValue else { return }
+        var rows: [BSWinGpuPresetRow] = []
+        let idOff = MemoryLayout<bs_temper_win_gpu_preset_t>.offset(of: \.win_gpu_id)
+        let nmOff = MemoryLayout<bs_temper_win_gpu_preset_t>.offset(of: \.display_name)
+        for i in 0..<min(Int(cnt), cap) {
+            let p = buf.advanced(by: i)
+            let b = UnsafeRawPointer(p)
+            rows.append(BSWinGpuPresetRow(
+                winGpuId: Self.readWinGpuStr(b, offset: idOff, cap: 32),
+                displayName: Self.readWinGpuStr(b, offset: nmOff, cap: 64),
+                vendorId: p.pointee.vendor_id, deviceId: p.pointee.device_id, vramGb: p.pointee.vram_gb
+            ))
+        }
+        winGpuPresets = rows
+    }
+
+    func setWinGpuTemper(_ presetId: String) {
+        var nextCfg = bs_config_paths_t()
+        guard let errBuf = appAllocZeroed(CChar.self, count: 256) else { return }
+        defer { bs_mem_host_free(nil, errBuf) }
+        let rc: Int32 = homeDir.withCString { h in
+            if presetId.isEmpty { return bs_app_config_set_win_gpu_temper(nil, nil, h, &nextCfg, errBuf, 256) }
+            return presetId.withCString { bs_app_config_set_win_gpu_temper(nil, $0, h, &nextCfg, errBuf, 256) }
+        }
+        guard rc == BS_APP_OK.rawValue else {
+            let msg = (errBuf.pointee != 0) ? String(cString: errBuf) : "Unable to update Windows GPU Temper"
+            configStatusMessage = msg; showToast(msg, canUndo: false); return
+        }
+        applyConfigPaths(nextCfg)
+        probeSystemAsync()
+        let label = presetId.isEmpty ? "Auto (Hardware Equivalent)" : (winGpuPresets.first(where: { $0.winGpuId == presetId })?.displayName ?? presetId)
+        let status = "Windows GPU Temper set to \(label) (saved live)"
+        configStatusMessage = status; showToast(status, canUndo: false)
     }
 }
