@@ -366,6 +366,8 @@ def main():
         "Contents/Resources/updates/bs_masterlist.py",
         "Contents/Resources/updates/masterlist.json",
         "Contents/Resources/wine-setup/bs_setup_wine.py",
+        "Contents/Resources/wine-setup/bs_build_lsteamclient.py",
+        "Contents/Resources/wine-setup/bs_lsteamclient_patches.py",
         "Contents/Resources/notproton-setup/bs_setup_notproton.py",
     ):
         fp = os.path.join(args.app, req_always)
@@ -397,12 +399,14 @@ def main():
             errs.append(f"hardcoded /Users/ path leaked in {pyf}")
 
     for script_rel in (
+        "Contents/Resources/wine-setup/bs_setup_wine.py",
+        "Contents/Resources/wine-setup/bs_build_lsteamclient.py",
         "Contents/Resources/notproton-setup/bs_setup_notproton.py",
         "Contents/Resources/updates/bs_masterlist.py",
     ):
         sc_path = os.path.join(args.app, script_rel)
         if os.path.isfile(sc_path):
-            st_res = run_cmd([sys.executable, sc_path, "--self-test"])
+            st_res = run_cmd([sys.executable, "-B", sc_path, "--self-test"])
             if st_res.returncode != 0:
                 errs.append(f"{script_rel} --self-test failed: {st_res.stderr.strip() or st_res.stdout.strip()}")
 

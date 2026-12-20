@@ -69,7 +69,7 @@ $(OBJ)/app_%.o: src/%.c | $(OBJ)
 $(APP_MAIN_OBJ): $(APP_SWIFT_SRCS) src/module.modulemap src/bs_app_swift_bridge.h include/bs_app_version.h include/bs_app_config.h include/bs_app_installer.h include/bs_app_layers.h include/bs_app_patrons.h include/bs_app_runtime.h include/bs_app_selftest.h include/bs_app_diagnostics.h include/bs_app_dev.h include/bs_app_updates.h | $(OBJ)
 	$(SWIFTC) $(SWIFTFLAGS_APP) -whole-module-optimization -module-name BsAppMain -c $(APP_SWIFT_SRCS) -o $@ && touch $@
 
-$(APP_BIN): $(APP_MAIN_OBJ) $(APP_C_OBJS) $(BS_SDK_HOST_LIB_MK) include/bs_app_version.h resources/Info.plist resources/patrons.conf resources/AppIcon.icns resources/blacksmith_icon.png resources/blacksmith_wordmark.png resources/nibbler_peek.png resources/win-passport.mid resources/bs_setup_wine.py resources/bs_setup_notproton.py resources/bs_masterlist.py masterlist.json resources/FEX_MIT_LICENSE.txt $(wildcard $(WINE_PATCHES_DIR)/wine-series.txt $(WINE_PATCHES_DIR)/package_blacksmith_wine_app.py $(WINE_PATCHES_DIR)/*.patch $(FEX_STAGE_DIR)/* $(FEX_STAGE_DIR)/*/*) | $(BUILD)
+$(APP_BIN): $(APP_MAIN_OBJ) $(APP_C_OBJS) $(BS_SDK_HOST_LIB_MK) include/bs_app_version.h resources/Info.plist resources/patrons.conf resources/AppIcon.icns resources/blacksmith_icon.png resources/blacksmith_wordmark.png resources/nibbler_peek.png resources/win-passport.mid resources/bs_setup_wine.py resources/bs_build_lsteamclient.py resources/bs_lsteamclient_patches.py resources/bs_setup_notproton.py resources/bs_masterlist.py masterlist.json resources/FEX_MIT_LICENSE.txt $(wildcard $(WINE_PATCHES_DIR)/wine-series.txt $(WINE_PATCHES_DIR)/package_blacksmith_wine_app.py $(WINE_PATCHES_DIR)/*.patch $(FEX_STAGE_DIR)/* $(FEX_STAGE_DIR)/*/*) | $(BUILD)
 	@rm -rf "$(APP_BUNDLE)"
 	@mkdir -p "$(APP_BUNDLE)/Contents/MacOS" \
 	          "$(APP_BUNDLE)/Contents/Resources/Patrons" \
@@ -104,6 +104,9 @@ $(APP_BIN): $(APP_MAIN_OBJ) $(APP_C_OBJS) $(BS_SDK_HOST_LIB_MK) include/bs_app_v
 	@mkdir -p "$(APP_BUNDLE)/Contents/Resources/wine-setup/patches" "$(APP_BUNDLE)/Contents/Resources/wine-setup/fex" "$(APP_BUNDLE)/Contents/Resources/notproton-setup"
 	@cp resources/bs_setup_wine.py "$(APP_BUNDLE)/Contents/Resources/wine-setup/bs_setup_wine.py"
 	@chmod +x "$(APP_BUNDLE)/Contents/Resources/wine-setup/bs_setup_wine.py"
+	@cp resources/bs_build_lsteamclient.py "$(APP_BUNDLE)/Contents/Resources/wine-setup/bs_build_lsteamclient.py"
+	@chmod +x "$(APP_BUNDLE)/Contents/Resources/wine-setup/bs_build_lsteamclient.py"
+	@cp resources/bs_lsteamclient_patches.py "$(APP_BUNDLE)/Contents/Resources/wine-setup/bs_lsteamclient_patches.py"
 	@cp resources/bs_setup_notproton.py "$(APP_BUNDLE)/Contents/Resources/notproton-setup/bs_setup_notproton.py"
 	@chmod +x "$(APP_BUNDLE)/Contents/Resources/notproton-setup/bs_setup_notproton.py"
 	@cp resources/FEX_MIT_LICENSE.txt "$(APP_BUNDLE)/Contents/Resources/licenses/FEX_MIT_LICENSE.txt"

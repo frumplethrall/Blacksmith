@@ -19,6 +19,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+
 from bs_lsteamclient_patches import (
     GUEST_WINDOW_PATCHES,
     NOTPROTON_COMMIT,

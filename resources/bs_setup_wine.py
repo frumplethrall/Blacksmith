@@ -115,7 +115,7 @@ def ensure_llvm_mingw_bin(work_root: Path, explicit: Path | None, app_data: Path
 
 def check_prereqs(setup_dir: Path, llvm_mingw: Path | None, app_data: Path) -> tuple[bool, list[str], Path | None]:
     missing: list[str] = []
-    for tool in ("clang", "curl", "tar", "patch", "make", "codesign"):
+    for tool in ("clang", "clang++", "curl", "tar", "patch", "make", "codesign"):
         if not shutil.which(tool):
             missing.append(f"Missing CLI tool: {tool} (install Xcode Command Line Tools: xcode-select --install)")
     mingw_bin = find_llvm_mingw_bin(llvm_mingw, app_data)
@@ -125,12 +125,14 @@ def check_prereqs(setup_dir: Path, llvm_mingw: Path | None, app_data: Path) -> t
     for fex_name in ("libwow64fex.dll", "libwow64fex.so", "libarm64ecfex.dll", "libarm64ecfex.so"):
         if not (setup_dir / "fex" / fex_name).is_file():
             missing.append(f"Missing MIT FEX binary: {setup_dir / 'fex' / fex_name}")
-    if not (setup_dir / "package_blacksmith_wine_app.py").is_file():
-        missing.append(f"Missing packager: {setup_dir / 'package_blacksmith_wine_app.py'}")
+    for req_script in ("package_blacksmith_wine_app.py", "bs_build_lsteamclient.py", "bs_lsteamclient_patches.py"):
+        if not (setup_dir / req_script).is_file():
+            missing.append(f"Missing wine-setup helper: {setup_dir / req_script}")
     return (len(missing) == 0, missing, mingw_bin)
 
 
-def apply_bridge_and_shelf(app_data: Path, runtime_bin: Path, fex_dir: Path, wine_app: Path) -> None:
+def apply_bridge_and_shelf(app_data: Path, runtime_bin: Path, fex_dir: Path, wine_app: Path,
+                           lsteamclient_so: Path | None = None) -> None:
     cx = wine_app / "Contents" / "SharedSupport" / "CrossOver"
     wine_lib = cx / "lib" / "wine"
     unix_dir = wine_lib / "aarch64-unix"
@@ -169,6 +171,10 @@ def apply_bridge_and_shelf(app_data: Path, runtime_bin: Path, fex_dir: Path, win
         shutil.copy2(fex_dir / "libwow64fex.dll", a64_win / "xtajit.dll")
     if (fex_dir / "libarm64ecfex.dll").is_file():
         shutil.copy2(fex_dir / "libarm64ecfex.dll", a64_win / "xtajit64.dll")
+    if lsteamclient_so is not None:
+        if not lsteamclient_so.is_file():
+            raise RuntimeError(f"Missing built guest_window lsteamclient.so: {lsteamclient_so}")
+        shutil.copy2(lsteamclient_so, unix_dir / "lsteamclient.so")
 
     for macho in (unix_dir / "bs_forge_ingress.so", unix_dir / "blacksmith.bsmith",
                   unix_dir / "wineblacksmith.so", unix_dir / "libwow64fex.so",
@@ -197,17 +203,39 @@ def apply_bridge_and_shelf(app_data: Path, runtime_bin: Path, fex_dir: Path, win
     log(f"[OK] Registered runner Shelf -> {shelf_dir / 'shelf.conf'}")
 
 
+def run_self_test() -> int:
+    with tempfile.TemporaryDirectory(prefix="bs-wine-selftest-") as td:
+        root = Path(td)
+        ad, rt, fex, app = root / "AppData", root / "rt", root / "fex", root / "BlacksmithWINE.app"
+        lsc = root / "lsteamclient.so"
+        rt.mkdir()
+        fex.mkdir()
+        lsc.write_bytes(b"MOCK_LSC")
+        apply_bridge_and_shelf(ad, rt, fex, app, lsteamclient_so=lsc)
+        staged = app / "Contents" / "SharedSupport" / "CrossOver" / "lib" / "wine" / "aarch64-unix" / "lsteamclient.so"
+        assert staged.read_bytes() == b"MOCK_LSC", "lsteamclient.so was not staged into BlacksmithWINE.app"
+        assert (ad / "Shelves" / "shelf_wine1123" / "shelf.conf").is_file()
+    log("[PASS] bs_setup_wine self-test verified (lsteamclient.so overlay + shelf_wine1123)")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--app-data-dir", type=Path, required=True)
-    ap.add_argument("--runtime-bin", type=Path, required=True)
+    ap.add_argument("--app-data-dir", type=Path, default=None)
+    ap.add_argument("--runtime-bin", type=Path, default=None)
     ap.add_argument("--setup-dir", type=Path, default=Path(__file__).resolve().parent)
     ap.add_argument("--llvm-mingw-dir", type=Path, default=None)
     ap.add_argument("--tarball", type=Path, default=None)
     ap.add_argument("--jobs", type=int, default=max(2, os.cpu_count() or 4))
     ap.add_argument("--check-only", action="store_true")
     ap.add_argument("--install-llvm-mingw-only", action="store_true")
+    ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
+
+    if args.self_test:
+        return run_self_test()
+    if not (args.app_data_dir and args.runtime_bin):
+        raise RuntimeError("--app-data-dir and --runtime-bin are required")
 
     if args.install_llvm_mingw_only:
         for tool in ("curl", "tar"):
@@ -242,12 +270,12 @@ def main() -> int:
     tarball = args.tarball if args.tarball else (work_root / WINE_TARBALL_NAME)
 
     if not tarball.is_file():
-        log(f"[1/5] Downloading upstream Wine {WINE_VERSION} from {WINE_UPSTREAM_URL}...")
+        log(f"[1/6] Downloading upstream Wine {WINE_VERSION} from {WINE_UPSTREAM_URL}...")
         tmp_tb = tarball.with_suffix(".xz.part")
         run_step(["curl", "-fL", "--progress-bar", "-o", str(tmp_tb), WINE_UPSTREAM_URL])
         tmp_tb.replace(tarball)
     else:
-        log(f"[1/5] Using cached upstream Wine {WINE_VERSION} tarball: {tarball}")
+        log(f"[1/6] Using cached upstream Wine {WINE_VERSION} tarball: {tarball}")
 
     # Wine's GNU Autoconf/Makefile build fails when srcdir, builddir, or PATH entries
     # contain whitespace (e.g. "~/Library/Application Support/..."). Keep downloaded
@@ -266,7 +294,7 @@ def main() -> int:
             mingw_link.symlink_to(mingw_bin.parent)
             effective_mingw_bin = mingw_link / "bin"
 
-        log(f"[2/5] Extracting upstream Wine {WINE_VERSION} and applying Blacksmith patches...")
+        log(f"[2/6] Extracting upstream Wine {WINE_VERSION} and applying Blacksmith patches...")
         run_step(["tar", "-xJf", str(tarball), "--strip-components=1", "-C", str(src_dir)])
 
         patches_dir = args.setup_dir / "patches"
@@ -300,7 +328,7 @@ def main() -> int:
             env["CPPFLAGS"] = f"-I/opt/homebrew/include {env.get('CPPFLAGS', '')}".strip()
             env["LDFLAGS"] = f"-L/opt/homebrew/lib {env.get('LDFLAGS', '')}".strip()
 
-        log(f"[3/5] Configuring and compiling Wine {WINE_VERSION} (ARM64 + ARM64EC + WoW64, -j{args.jobs})...")
+        log(f"[3/6] Configuring and compiling Wine {WINE_VERSION} (ARM64 + ARM64EC + WoW64, -j{args.jobs})...")
         run_step(
             [
                 str(src_dir / "configure"),
@@ -317,12 +345,29 @@ def main() -> int:
         )
         run_step(["make", f"-j{args.jobs}"], cwd=bld_dir, env=env)
 
+        lsc_out = tmp_build_root / "lsteamclient" / "aarch64-unix" / "lsteamclient.so"
+        lsc_dl = work_root / "lsteamclient-dl"
+        log("[4/6] Building BlacksmithWINE guest_window-aware lsteamclient.so (32-bit WoW64 Steamworks)...")
+        run_step(
+            [
+                sys.executable,
+                "-B",
+                str(args.setup_dir / "bs_build_lsteamclient.py"),
+                "--wine-src", str(src_dir),
+                "--wine-build", str(bld_dir),
+                "--out", str(lsc_out),
+                "--dl-dir", str(lsc_dl),
+                "--jobs", str(args.jobs),
+            ],
+            env=env,
+        )
+
         runners_dir = resolve_cfg_dir(args.app_data_dir, "wine_dir", "BLACKSMITH_WINE_DIR", "Runners")
         runners_dir.mkdir(parents=True, exist_ok=True)
         out_app = runners_dir / "BlacksmithWINE.app"
         fex_dir = args.setup_dir / "fex"
 
-        log(f"[4/5] Packaging {out_app} with bundled MIT FEX-Emu 2611.1...")
+        log(f"[5/6] Packaging {out_app} with bundled MIT FEX-Emu 2611.1...")
         run_step(
             [
                 sys.executable,
@@ -338,8 +383,8 @@ def main() -> int:
             env=env,
         )
 
-        log("[5/5] Applying Blacksmith bridge overlay and registering runner Shelf...")
-        apply_bridge_and_shelf(args.app_data_dir, args.runtime_bin, fex_dir, out_app)
+        log("[6/6] Applying Blacksmith bridge, guest_window lsteamclient.so & registering runner Shelf...")
+        apply_bridge_and_shelf(args.app_data_dir, args.runtime_bin, fex_dir, out_app, lsteamclient_so=lsc_out)
     finally:
         shutil.rmtree(tmp_build_root, ignore_errors=True)
     log("DONE: Upstream Wine 11.23 + MIT FEX 2611.1 installed cleanly into Blacksmith.")
