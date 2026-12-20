@@ -133,4 +133,95 @@ extension BSAppModel {
             _ = alert.runModal()
         }
     }
+
+    func cancelTestBuildIfRunning() {
+        if let p = testBuildProcess, p.isRunning { p.terminate() }
+    }
+
+    func runTestBuild(windowed: Bool = true) {
+        if testBuild.running || terminating { return }
+        reloadPatronsFromDisk()
+        activeModal = .testBuild
+        var preAlert = bs_app_selftest_alert_t()
+        if bs_app_selftest_preflight(patronsMgr, &preAlert) == 1 {
+            let txt = Self.readAlertStrings(preAlert)
+            testBuild = BSTestBuildState(running: false, hasRun: true, windowed: windowed, passed: false,
+                                         summary: txt.title, alertTitle: txt.title, alertBody: txt.body,
+                                         canAutofix: preAlert.can_autofix != 0)
+            presentTestBuildAlert(preAlert) { [weak self] in self?.runTestBuild(windowed: windowed) }
+            return
+        }
+        var tmpDir = "/tmp"
+        if let tb = appAllocZeroed(CChar.self, count: 512) {
+            defer { bs_mem_host_free(nil, tb) }
+            if bs_os_user_temp_dir(tb, 512) == 0 && tb.pointee != 0 { tmpDir = String(cString: tb) }
+        }
+        let repPath = "\(tmpDir)/bs_test_build_\(bs_os_pid())_\(bs_os_uptime_ns()).rep"
+        let exeUrl = Bundle.main.executableURL ?? URL(fileURLWithPath: "\(selfAppPath)/Contents/MacOS/Blacksmith")
+        var args = ["--test-build-window", "--patrons-dir", patronsDir, "--casts-dir", castsDir,
+                    "--patrons-conf", patronsConfPath, "--report", repPath]
+        if !windowed { args.append("--headless") }
+        let customMs = patrons.filter { $0.enabled && $0.testMeta.hasTest }.map(\.testMeta.stageMs).max() ?? 0
+        if customMs > 0 { args.append(contentsOf: ["--stage-ms", "\(customMs)"]) }
+        let proc = Process()
+        proc.executableURL = exeUrl
+        proc.arguments = args
+        testBuild = BSTestBuildState(running: true, hasRun: false, windowed: windowed,
+                                     summary: windowed ? "Opening Blacksmith Test Build window…" : "Running headless Test Build…")
+        testBuildProcess = proc
+        proc.terminationHandler = { [weak self] finished in
+            let code = finished.terminationStatus
+            let why = finished.terminationReason
+            DispatchQueue.main.async { [weak self] in
+                self?.finishTestBuild(reportPath: repPath, exitCode: code, reason: why, windowed: windowed)
+            }
+        }
+        do {
+            try proc.run()
+        } catch {
+            testBuildProcess = nil
+            var al = bs_app_selftest_alert_t()
+            error.localizedDescription.withCString { bs_app_selftest_format_alert(BS_SELFTEST_ERR_BOOT.rawValue, "Blacksmith", nil, $0, &al) }
+            let txt = Self.readAlertStrings(al)
+            testBuild = BSTestBuildState(running: false, hasRun: true, windowed: windowed, passed: false,
+                                         summary: txt.title, alertTitle: txt.title, alertBody: txt.body)
+            presentTestBuildAlert(al)
+        }
+    }
+
+    private func finishTestBuild(reportPath: String, exitCode: Int32, reason: Process.TerminationReason, windowed: Bool) {
+        testBuildProcess = nil
+        testBuild.running = false
+        testBuild.hasRun = true
+        defer { reportPath.withCString { _ = bs_os_unlink($0) } }
+        if terminating { return }
+        guard let raw = appAllocZeroed(bs_selftest_showcase_report_t.self) else { return }
+        defer { bs_mem_host_free(nil, raw) }
+        guard reportPath.withCString({ bs_app_selftest_read_report($0, raw) }) == BS_APP_OK.rawValue else {
+            let det = (reason == .uncaughtSignal) ? "signal \(exitCode)" : "exit code \(exitCode)"
+            var al = bs_app_selftest_alert_t()
+            det.withCString { bs_app_selftest_format_alert(BS_SELFTEST_ERR_CRASH.rawValue, "Test Build", nil, $0, &al) }
+            let txt = Self.readAlertStrings(al)
+            testBuild.passed = false; testBuild.summary = txt.title; testBuild.alertTitle = txt.title; testBuild.alertBody = txt.body
+            presentTestBuildAlert(al)
+            return
+        }
+        let parsed = Self.parseShowcaseReport(raw, windowed: windowed, exitOk: exitCode == 0 && reason == .exit)
+        testBuild = parsed
+        if parsed.passed {
+            showToast("Test Build passed — \(parsed.stages.count) stage(s) rendered cleanly", canUndo: false)
+            return
+        }
+        let fail = parsed.stages.first(where: { !$0.passed })
+        let pName = fail.map { $0.patronLabel.isEmpty ? $0.capName : $0.patronLabel } ?? "Test Build"
+        let det = fail?.detail ?? (parsed.summary.isEmpty ? "renderer error" : parsed.summary)
+        let ek = fail?.errKind ?? (raw.pointee.err_kind != 0 ? raw.pointee.err_kind : BS_SELFTEST_ERR_RENDER.rawValue)
+        var al = bs_app_selftest_alert_t()
+        pName.withCString { pP in (fail?.depName ?? "").withCString { dP in det.withCString { rP in
+            bs_app_selftest_format_alert(ek, pP, dP, rP, &al)
+        } } }
+        let txt = Self.readAlertStrings(al)
+        testBuild.alertTitle = txt.title; testBuild.alertBody = txt.body; testBuild.canAutofix = al.can_autofix != 0
+        presentTestBuildAlert(al) { [weak self] in self?.runTestBuild(windowed: windowed) }
+    }
 }
