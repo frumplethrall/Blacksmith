@@ -28,6 +28,7 @@ private enum CliMode {
     case uninstall
     case patronsList
     case warnMissingCap
+    case testBuildWindow
 }
 
 private struct CliOpts {
@@ -37,7 +38,12 @@ private struct CliOpts {
     var selfApp: String? = nil
     var appDataDir: String? = nil
     var patronsDir: String? = nil
+    var castsDir: String? = nil
     var patronsConf: String? = nil
+    var reportPath: String? = nil
+    var stageMs: UInt32 = 0
+    var headless: Bool = false
+    var noHuds: Bool = false
     var warnGame: String? = nil
     var warnApi: String? = nil
     var warnMissing: String? = nil
@@ -88,6 +94,15 @@ private func parseCliOpts(_ args: [String]) -> CliOpts {
         case "--patrons": out.openPatronsTab = true
         case "--patrons-list": out.mode = .patronsList
         case "--warn-missing-cap": out.mode = .warnMissingCap
+        case "--test-build-window": out.mode = .testBuildWindow
+        case "--headless": out.headless = true
+        case "--no-huds": out.noHuds = true
+        case "--casts-dir":
+            if i + 1 < args.count { i += 1; out.castsDir = args[i] }
+        case "--report":
+            if i + 1 < args.count { i += 1; out.reportPath = args[i] }
+        case "--stage-ms":
+            if i + 1 < args.count { i += 1; out.stageMs = UInt32(args[i]) ?? 0 }
         case "--game":
             if i + 1 < args.count { i += 1; out.warnGame = args[i] }
         case "--api":
@@ -235,6 +250,39 @@ private func runWarnMissingCapAlert(_ opts: CliOpts, selfApp: String, patronsDir
     }
     if resp == .alertSecondButtonReturn { return 11 }
     return 12
+}
+
+private func runTestBuildWindowCli(_ opts: CliOpts, initCfg: bs_config_paths_t, patronsDir: String, patronsConf: String) -> Int32 {
+    var cfgCopy = initCfg
+    bs_app_config_apply_env(&cfgCopy)
+    let cfgDir = BSAppModel.readConfigDir(initCfg, BS_CONFIG_DIR_CONFIG)
+    var devFlags = bs_app_dev_flags_t()
+    if "\(cfgDir)/dev_flags.conf".withCString({ bs_app_dev_load_flags($0, &devFlags) }) == BS_APP_OK.rawValue {
+        bs_app_dev_apply_live_env(&devFlags)
+    }
+    let castsDir = (opts.castsDir.flatMap { $0.isEmpty ? nil : $0 }) ?? BSAppModel.readConfigDir(initCfg, BS_CONFIG_DIR_CASTS)
+    let repPath = opts.reportPath ?? ""
+    let rc: Int32 = patronsDir.withCString { pPtr in
+        castsDir.withCString { cPtr in
+            patronsConf.withCString { cfPtr in
+                repPath.withCString { rPtr in
+                    var sc = bs_selftest_showcase_cfg_t()
+                    sc.size = UInt32(MemoryLayout<bs_selftest_showcase_cfg_t>.size)
+                    sc.width = opts.headless ? 256 : 1280
+                    sc.height = opts.headless ? 256 : 720
+                    sc.windowed = opts.headless ? 0 : 1
+                    sc.frames_per_stage = 3
+                    sc.stage_ms = opts.stageMs > 0 ? opts.stageMs : 2600
+                    sc.show_huds = opts.noHuds ? 0 : 1
+                    sc.patrons_dir = patronsDir.isEmpty ? nil : pPtr
+                    sc.casts_dir = castsDir.isEmpty ? nil : cPtr
+                    sc.patrons_conf_path = patronsConf.isEmpty ? nil : cfPtr
+                    return bs_app_selftest_run_to_file(&sc, repPath.isEmpty ? nil : rPtr)
+                }
+            }
+        }
+    }
+    return (rc == BS_APP_OK.rawValue) ? 0 : 1
 }
 
 private func runCli(_ opts: CliOpts, _ inst: OpaquePointer) -> Int32 {
@@ -587,6 +635,9 @@ struct BlacksmithAppMain {
                 ?? "\(cfgDir)/patrons.conf"
             if opts.mode == .warnMissingCap {
                 return runWarnMissingCapAlert(opts, selfApp: selfApp, patronsDir: patronsDir, homeDir: home)
+            }
+            if opts.mode == .testBuildWindow {
+                return runTestBuildWindowCli(opts, initCfg: initCfg, patronsDir: patronsDir, patronsConf: patronsConf)
             }
 
             let patronsOpt: OpaquePointer? = patronsDir.withCString { dirPtr in
