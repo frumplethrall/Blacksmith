@@ -133,31 +133,16 @@ private func readAppDataDirPath(_ st: UnsafePointer<bs_app_status_t>) -> String 
     return appReadBoundedCString(UnsafeRawPointer(st), offset: off, maxLen: 512)
 }
 
-private func resolveAppDataDir(_ opts: CliOpts, home: String) -> String {
-    if let explicit = opts.appDataDir, !explicit.isEmpty { return explicit }
-    if let explicitHome = opts.homeDir, !explicitHome.isEmpty {
-        return "\(explicitHome)/Library/Application Support/Blacksmith"
+private func resolveInitialConfig(_ opts: CliOpts, home: String) -> bs_config_paths_t {
+    var cfg = bs_config_paths_t()
+    let ovr: String? = opts.appDataDir ?? opts.homeDir.map { "\($0)/Library/Application Support/Blacksmith" }
+    if let o = ovr, !o.isEmpty { _ = o.withCString { bs_app_config_resolve($0, &cfg) } }
+    else { _ = bs_app_config_resolve(nil, &cfg) }
+    if BSAppModel.readConfigDir(cfg, BS_CONFIG_DIR_BLACKSMITH).isEmpty && !home.isEmpty {
+        let fb = "\(home)/Library/Application Support/Blacksmith"
+        _ = fb.withCString { bs_app_config_resolve($0, &cfg) }
     }
-    if let buf = appAllocZeroed(CChar.self, count: 512) {
-        defer { bs_mem_host_free(nil, buf) }
-        if bs_shopkeep_app_data_dir(buf, 512) == BS_POLICY_OK {
-            let s = String(cString: buf)
-            if !s.isEmpty { return s }
-        }
-    }
-    return "\(home)/Library/Application Support/Blacksmith"
-}
-
-private func resolvePatronsDir(_ opts: CliOpts, appDataDir: String) -> String {
-    if let explicit = opts.patronsDir, !explicit.isEmpty { return explicit }
-    if opts.homeDir == nil, let envDir = envString("BLACKSMITH_PATRONS_DIR") { return envDir }
-    return "\(appDataDir)/Patrons"
-}
-
-private func resolvePatronsConf(_ opts: CliOpts, appDataDir: String) -> String {
-    if let explicit = opts.patronsConf, !explicit.isEmpty { return explicit }
-    if opts.homeDir == nil, let envConf = envString("BLACKSMITH_PATRONS_CONF") { return envConf }
-    return "\(appDataDir)/Config/patrons.conf"
+    return cfg
 }
 
 private func runPatronsListCli(_ mgr: OpaquePointer) -> Int32 {
@@ -579,12 +564,17 @@ struct BlacksmithAppMain {
             }
             defer { bs_mem_host_free(nil, deps) }
 
-            let appDataDir = resolveAppDataDir(opts, home: home)
+            let initCfg = resolveInitialConfig(opts, home: home)
+            let appDataDir = BSAppModel.readConfigDir(initCfg, BS_CONFIG_DIR_BLACKSMITH)
             if opts.mode == .gui {
                 appDataDir.withCString { _ = bs_app_layers_ensure_dirs($0) }
             }
-            let patronsDir = resolvePatronsDir(opts, appDataDir: appDataDir)
-            let patronsConf = resolvePatronsConf(opts, appDataDir: appDataDir)
+            let patronsDir = (opts.patronsDir.flatMap { $0.isEmpty ? nil : $0 })
+                ?? BSAppModel.readConfigDir(initCfg, BS_CONFIG_DIR_PATRONS)
+            let cfgDir = BSAppModel.readConfigDir(initCfg, BS_CONFIG_DIR_CONFIG)
+            let patronsConf = (opts.patronsConf.flatMap { $0.isEmpty ? nil : $0 })
+                ?? (opts.homeDir == nil ? envString("BLACKSMITH_PATRONS_CONF") : nil)
+                ?? "\(cfgDir)/patrons.conf"
             if opts.mode == .warnMissingCap {
                 return runWarnMissingCapAlert(opts, selfApp: selfApp, patronsDir: patronsDir, homeDir: home)
             }
@@ -598,9 +588,9 @@ struct BlacksmithAppMain {
                 writeStderr("Blacksmith: failed to initialize Patron load-order manager\n")
                 return 1
             }
-            defer { bs_app_patrons_destroy(patronsMgr) }
 
             if opts.mode == .patronsList {
+                defer { bs_app_patrons_destroy(patronsMgr) }
                 return runPatronsListCli(patronsMgr)
             }
 
@@ -623,12 +613,13 @@ struct BlacksmithAppMain {
                 }
             }
             guard let inst = instOpt else {
+                bs_app_patrons_destroy(patronsMgr)
                 writeStderr("Blacksmith: failed to initialize installer context\n")
                 return 1
             }
-            defer { bs_app_installer_destroy(inst) }
 
             if opts.mode != .gui {
+                defer { bs_app_installer_destroy(inst); bs_app_patrons_destroy(patronsMgr) }
                 return runCli(opts, inst)
             }
 
@@ -644,6 +635,7 @@ struct BlacksmithAppMain {
                 patronsDir: patronsDir,
                 startOnPatronsTab: opts.openPatronsTab
             )
+            defer { model.destroyNativeHandles() }
             let app = NSApplication.shared
             app.setActivationPolicy(.regular)
             let del = BSAppDelegate(model: model, opGroup: opGroup)

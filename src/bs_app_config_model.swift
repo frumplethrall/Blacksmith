@@ -13,7 +13,7 @@ internal struct BSConfigFolderRow: Identifiable, Equatable {
 }
 
 extension BSAppModel {
-    internal static func readConfigDir(_ cfg: bs_config_paths_t, _ kind: bs_config_dir_kind_t) -> String {
+    nonisolated internal static func readConfigDir(_ cfg: bs_config_paths_t, _ kind: bs_config_dir_kind_t) -> String {
         var copy = cfg
         return withUnsafePointer(to: &copy) { bs_shopkeep_config_get_dir($0, kind).map { String(cString: $0) } ?? "" }
     }
@@ -81,4 +81,6 @@ extension BSAppModel {
         }
         configFolders = rows
     }
+
+    internal func destroyNativeHandles() { bs_app_patrons_destroy(patronsMgr); bs_app_installer_destroy(inst) }
 }
