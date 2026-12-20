@@ -8,8 +8,8 @@
     "id": "blacksmith",
     "name": "Blacksmith Desktop App",
     "repo": "frumplethrall/Blacksmith",
-    "version": "0.1.7.2",
-    "min_sdk_version": "0.4.0.0",
+    "version": "0.1.8.0",
+    "min_sdk_version": "0.4.1.0",
     "source_url": "https://raw.githubusercontent.com/frumplethrall/Blacksmith/main/blacksmith-source.json",
     "release_manifest_url": "https://github.com/frumplethrall/Blacksmith/releases/latest/download/blacksmith-source.json"
   },
@@ -17,7 +17,7 @@
     "id": "blacksmith-forge",
     "name": "Blacksmith Forge (Metal 4 Runtime & Core Payload)",
     "repo": "frumplethrall/Blacksmith.forge",
-    "version": "0.4.0.0",
+    "version": "0.4.1.0",
     "abi_gen": 4,
     "source_url": "https://raw.githubusercontent.com/frumplethrall/Blacksmith.forge/main/blacksmith-source.json",
     "release_manifest_url": "https://github.com/frumplethrall/Blacksmith.forge/releases/latest/download/blacksmith-source.json"
@@ -26,7 +26,7 @@
     "id": "blacksmith-sdk",
     "name": "Blacksmith SDK (C23 / C++20 Patron & Recomp SDK)",
     "repo": "frumplethrall/Blacksmith.sdk",
-    "version": "0.4.0.0",
+    "version": "0.4.1.0",
     "abi_gen": 4,
     "source_url": "https://raw.githubusercontent.com/frumplethrall/Blacksmith.sdk/main/blacksmith-source.json",
     "release_manifest_url": "https://github.com/frumplethrall/Blacksmith.sdk/releases/latest/download/blacksmith-source.json"
@@ -241,8 +241,8 @@
       "name": "Volumetric Shadow Cast (vol.bsmith)",
       "description": "Optional Anvil render-graph scene pass accelerating block-compressed volumetric shadow textures.",
       "repo": "frumplethrall/Blacksmith.forge",
-      "version": "0.4.0.0",
-      "min_sdk_version": "0.4.0.0",
+      "version": "0.4.1.0",
+      "min_sdk_version": "0.4.1.0",
       "abi_gen": 4,
       "source_url": "https://raw.githubusercontent.com/frumplethrall/Blacksmith.forge/main/blacksmith-source.json",
       "release_manifest_url": "https://github.com/frumplethrall/Blacksmith.forge/releases/latest/download/blacksmith-source.json"
