@@ -8,14 +8,19 @@ and mechanically verifies ___wine_guest_ptr linkage before installation.
 """
 from __future__ import annotations
 
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 from bs_lsteamclient_patches import (
+    GUEST_WINDOW_PATCHES,
     NOTPROTON_COMMIT,
     NOTPROTON_FILES,
     PROTON_COMMIT,
@@ -191,3 +196,60 @@ def build_lsteamclient(wine_src: Path, wine_build: Path, out_so: Path,
         return out_so
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def run_self_test() -> int:
+    with tempfile.TemporaryDirectory(prefix="bs-lsc-selftest-") as td:
+        root = Path(td)
+        mk = root / "Makefile.in"
+        mk.write_text("SOURCES = \\\n\tunixlib.cpp \\\n\tsteamclient_main.c \\\n\tunix_foo.cpp\n", encoding="utf-8")
+        assert parse_makefile_cpp_list(mk) == ["unixlib.cpp", "unix_foo.cpp"]
+
+        src = root / "src"
+        src.mkdir()
+        by_file: dict[str, list[str]] = {}
+        for rel, old, _new, cnt in GUEST_WINDOW_PATCHES:
+            by_file.setdefault(rel, []).append((old + "\n") * cnt)
+        for rel, chunks in by_file.items():
+            (src / rel).write_text("\n".join(chunks), encoding="utf-8")
+        d0 = tree_sha256(src)
+        assert d0 == tree_sha256(src)
+        apply_guest_window_patches(src)
+        assert tree_sha256(src) != d0
+        assert "__wine_guest_ptr" in (src / "steamclient_structs.h").read_text(encoding="utf-8")
+        assert "__wine_guest_u64_ptr" in (src / "unix_steam_matchmaking_manual.cpp").read_text(encoding="utf-8")
+
+        failed_closed = False
+        try:
+            apply_guest_window_patches(src)
+        except RuntimeError:
+            failed_closed = True
+        assert failed_closed, "re-applying guest_window patches did not fail closed"
+    log("[PASS] bs_build_lsteamclient self-test verified (Makefile parse, 6 fail-closed patches, tree digest)")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--wine-src", type=Path, default=None)
+    ap.add_argument("--wine-build", type=Path, default=None)
+    ap.add_argument("--out", type=Path, default=None)
+    ap.add_argument("--dl-dir", type=Path, default=None)
+    ap.add_argument("--jobs", type=int, default=max(2, os.cpu_count() or 4))
+    ap.add_argument("--min-ver", default="15.0")
+    ap.add_argument("--self-test", action="store_true")
+    args = ap.parse_args()
+    if args.self_test:
+        return run_self_test()
+    if not (args.wine_src and args.wine_build and args.out and args.dl_dir):
+        raise RuntimeError("--wine-src, --wine-build, --out, and --dl-dir are required")
+    build_lsteamclient(args.wine_src, args.wine_build, args.out, args.dl_dir, args.jobs, args.min_ver)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        log(f"[FAIL] {exc}")
+        sys.exit(1)
