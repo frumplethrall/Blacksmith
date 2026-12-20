@@ -259,23 +259,30 @@ private struct BSUndoEntry {
 
 @MainActor
 internal final class BSAppModel: ObservableObject {
-    internal let inst: OpaquePointer
-    private let patronsMgr: OpaquePointer
+    internal var inst: OpaquePointer
+    internal var patronsMgr: OpaquePointer
     internal let opGroup: DispatchGroup
     let homeDir: String
     let appsDir: String
     let selfAppPath: String
-    let appDataDir: String
-    let patronsDir: String
-    let shelvesDir: String
-    let castsDir: String
-    let runnersDir: String
-    let extraGamesConf: String
-    let sdkDir: String
+    internal var configPaths = bs_config_paths_t()
+    internal var appDataDir: String = ""
+    internal var patronsDir: String = ""
+    internal var forgeDir: String = ""
+    internal var logsDir: String = ""
+    internal var shelvesDir: String = ""
+    internal var castsDir: String = ""
+    internal var runnersDir: String = ""
+    internal var configDir: String = ""
+    internal var cacheDir: String = ""
+    internal var extraGamesConf: String = ""
+    internal var sdkDir: String = ""
     let bundledSdkDir: String
-    let hostBsmithPath: String
-    let devFlagsConfPath: String
-    let hotkeysConfPath: String
+    internal var hostBsmithPath: String = ""
+    internal var devFlagsConfPath: String = ""
+    internal var hotkeysConfPath: String = ""
+    @Published var configFolders: [BSConfigFolderRow] = []
+    @Published var configStatusMessage: String = ""
     let appVersion: String
     let hostVersion: String
     let hostAbiGen: UInt32
@@ -378,22 +385,9 @@ internal final class BSAppModel: ObservableObject {
         self.homeDir = homeDir
         self.appsDir = appsDir
         self.selfAppPath = selfAppPath
-        self.appDataDir = appDataDir
-        self.patronsDir = patronsDir
-        self.shelvesDir = "\(appDataDir)/Shelves"
-        self.castsDir = "\(appDataDir)/Casts"
-        self.runnersDir = "\(appDataDir)/Runners"
-        let cfgGames = "\(appDataDir)/Config/game_dirs.conf"
-        let legacyGames = "\(appDataDir)/game_dirs.conf"
-        self.extraGamesConf = (Self.cPathExists(cfgGames) || !Self.cPathExists(legacyGames))
-            ? cfgGames : legacyGames
-        self.sdkDir = "\(appDataDir)/SDK"
         self.bundledSdkDir = "\(selfAppPath)/Contents/Resources/SDK"
-        let adHost = "\(appDataDir)/Runtime/bin/blacksmith.bsmith"
-        let selfHost = "\(selfAppPath)/Contents/Resources/runtime/bin/blacksmith.bsmith"
-        self.hostBsmithPath = Self.cPathExists(adHost) ? adHost : selfHost
-        self.devFlagsConfPath = "\(appDataDir)/Config/dev_flags.conf"
-        self.hotkeysConfPath = "\(appDataDir)/Config/hotkeys.conf"
+        var resolvedCfg = bs_config_paths_t()
+        _ = appDataDir.withCString { bs_app_config_resolve($0, &resolvedCfg) }
         self.appVersion = BS_APP_VER_STRING
         var hvi = bs_version_info_t()
         bs_host_get_version(&hvi)
@@ -409,6 +403,8 @@ internal final class BSAppModel: ObservableObject {
         self.hostAbiGen = hvi.abi_gen > 0 ? hvi.abi_gen : BS_ABI_GEN
         self.hostSupportWindow = hvi.support_window > 0 ? hvi.support_window : BS_ABI_SUPPORT_WINDOW
         self.activeTab = startOnPatronsTab ? .boot : .overview
+        applyConfigPaths(resolvedCfg)
+        if !patronsDir.isEmpty { self.patronsDir = patronsDir }
         refreshAllSync()
         loadDoorwaysSync()
         loadTemperPresetsSync()
