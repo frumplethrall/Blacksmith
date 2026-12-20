@@ -41,7 +41,7 @@ CFLAGS_APP     := -arch arm64 -O2 -std=c23 -fno-builtin -Wall -Wextra -Werror -M
 CFLAGS_TEST    := -arch arm64 -O2 -std=c23 -fno-builtin -Wall -Wextra -Werror $(INC_APP)
 SWIFTFLAGS_APP := -O -parse-as-library -warnings-as-errors -target arm64-apple-macos26.0 \
                   -Xcc -fmodule-map-file=src/module.modulemap -Iinclude -Isrc -I"$(BS_SDK_INCDIR)"
-FW_APP         := -framework AppKit -framework Foundation -framework SwiftUI -framework UniformTypeIdentifiers
+FW_APP         := -framework AppKit -framework AVFAudio -framework Foundation -framework SwiftUI -framework UniformTypeIdentifiers
 APP_RPATHS     := -Wl,-rpath,@executable_path/../Resources/runtime/bin
 
 APP_C_SRCS     := src/bs_app_config.c src/bs_app_vdf.c src/bs_app_layers.c src/bs_app_installer.c src/bs_app_patrons.c \
@@ -69,7 +69,7 @@ $(OBJ)/app_%.o: src/%.c | $(OBJ)
 $(APP_MAIN_OBJ): $(APP_SWIFT_SRCS) src/module.modulemap src/bs_app_swift_bridge.h include/bs_app_version.h include/bs_app_config.h include/bs_app_installer.h include/bs_app_layers.h include/bs_app_patrons.h include/bs_app_runtime.h include/bs_app_selftest.h include/bs_app_diagnostics.h include/bs_app_dev.h include/bs_app_updates.h | $(OBJ)
 	$(SWIFTC) $(SWIFTFLAGS_APP) -whole-module-optimization -module-name BsAppMain -c $(APP_SWIFT_SRCS) -o $@ && touch $@
 
-$(APP_BIN): $(APP_MAIN_OBJ) $(APP_C_OBJS) $(BS_SDK_HOST_LIB_MK) include/bs_app_version.h resources/Info.plist resources/patrons.conf resources/AppIcon.icns resources/blacksmith_icon.png resources/blacksmith_wordmark.png resources/bs_setup_wine.py resources/bs_setup_notproton.py resources/bs_masterlist.py masterlist.json resources/FEX_MIT_LICENSE.txt $(wildcard $(WINE_PATCHES_DIR)/wine-series.txt $(WINE_PATCHES_DIR)/package_blacksmith_wine_app.py $(WINE_PATCHES_DIR)/*.patch $(FEX_STAGE_DIR)/* $(FEX_STAGE_DIR)/*/*) | $(BUILD)
+$(APP_BIN): $(APP_MAIN_OBJ) $(APP_C_OBJS) $(BS_SDK_HOST_LIB_MK) include/bs_app_version.h resources/Info.plist resources/patrons.conf resources/AppIcon.icns resources/blacksmith_icon.png resources/blacksmith_wordmark.png resources/win-passport.mid resources/bs_setup_wine.py resources/bs_setup_notproton.py resources/bs_masterlist.py masterlist.json resources/FEX_MIT_LICENSE.txt $(wildcard $(WINE_PATCHES_DIR)/wine-series.txt $(WINE_PATCHES_DIR)/package_blacksmith_wine_app.py $(WINE_PATCHES_DIR)/*.patch $(FEX_STAGE_DIR)/* $(FEX_STAGE_DIR)/*/*) | $(BUILD)
 	@rm -rf "$(APP_BUNDLE)"
 	@mkdir -p "$(APP_BUNDLE)/Contents/MacOS" \
 	          "$(APP_BUNDLE)/Contents/Resources/Patrons" \
@@ -87,6 +87,7 @@ $(APP_BIN): $(APP_MAIN_OBJ) $(APP_C_OBJS) $(BS_SDK_HOST_LIB_MK) include/bs_app_v
 	cp resources/AppIcon.icns "$(APP_BUNDLE)/Contents/Resources/AppIcon.icns"
 	cp resources/blacksmith_icon.png "$(APP_BUNDLE)/Contents/Resources/blacksmith_icon.png"
 	cp resources/blacksmith_wordmark.png "$(APP_BUNDLE)/Contents/Resources/blacksmith_wordmark.png"
+	cp resources/win-passport.mid "$(APP_BUNDLE)/Contents/Resources/win-passport.mid"
 	cp "$(BS_SDK_HOST_LIB)" "$(APP_BUNDLE)/Contents/Resources/runtime/bin/blacksmith.bsmith"
 	cp resources/bs_masterlist.py "$(APP_BUNDLE)/Contents/Resources/updates/bs_masterlist.py"
 	chmod +x "$(APP_BUNDLE)/Contents/Resources/updates/bs_masterlist.py"

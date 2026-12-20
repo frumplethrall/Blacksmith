@@ -5,7 +5,50 @@
  *   2. About Blacksmith (live Apple Silicon / Metal 4 caps)
  *   3. Export Sanitized Compatibility Report Snippet
  */
+import AVFAudio
 import SwiftUI
+
+@MainActor
+internal final class BSAboutMidiPlayer {
+    private var player: AVMIDIPlayer? = nil
+    private var playGen: UInt64 = 0
+
+    func start() {
+        stop()
+        guard let midiUrl = Bundle.main.url(forResource: "win-passport", withExtension: "mid") else {
+            return
+        }
+        let dlsUrl = URL(fileURLWithPath: "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls")
+        let created: AVMIDIPlayer?
+        if let p = try? AVMIDIPlayer(contentsOf: midiUrl, soundBankURL: nil) {
+            created = p
+        } else {
+            created = try? AVMIDIPlayer(contentsOf: midiUrl, soundBankURL: dlsUrl)
+        }
+        guard let p = created else { return }
+        p.prepareToPlay()
+        player = p
+        let gen = playGen
+        playLoop(gen: gen)
+    }
+
+    func stop() {
+        playGen &+= 1
+        player?.stop()
+        player = nil
+    }
+
+    private func playLoop(gen: UInt64) {
+        guard playGen == gen, let p = player else { return }
+        p.currentPosition = 0
+        p.play { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.playGen == gen else { return }
+                self.playLoop(gen: gen)
+            }
+        }
+    }
+}
 
 internal struct BSModalOverlayHost: View {
     @ObservedObject var model: BSAppModel
@@ -208,6 +251,7 @@ private struct BSAboutModal: View {
         .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderPill, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
         .shadow(color: .black.opacity(0.75), radius: 28, y: 12)
+        .onDisappear { model.stopAboutMusic() }
     }
 }
 

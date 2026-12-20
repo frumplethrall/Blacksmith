@@ -484,6 +484,13 @@ def main():
             with open(ap_png, "rb") as f:
                 if f.read(8) != b"\x89PNG\r\n\x1a\n":
                     errs.append(f"Contents/Resources/{ui_asset} is not a valid PNG")
+    mid_path = os.path.join(args.app, "Contents", "Resources", "win-passport.mid")
+    if not os.path.isfile(mid_path):
+        errs.append("missing Contents/Resources/win-passport.mid")
+    else:
+        with open(mid_path, "rb") as f:
+            if f.read(4) != b"MThd":
+                errs.append("Contents/Resources/win-passport.mid does not start with valid SMF 'MThd' header")
 
     steam_dir = os.path.join(args.app, "Contents", "Resources", "runtime", "steam-tool")
     if os.path.isdir(steam_dir):
