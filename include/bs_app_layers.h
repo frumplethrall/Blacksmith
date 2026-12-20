@@ -28,6 +28,7 @@ typedef struct bs_app_cast_item {
 typedef struct bs_app_wine_status {
     int  wine_installed;        /* 1 if <app_data>/Runners/BlacksmithWINE.app executable wine exists */
     int  bridge_synced;         /* 1 if Blacksmith bridge .so/.bsmith/drv & shelf_wine1123 exist */
+    int  lsteamclient_ready;    /* 1 if guest_window aarch64-unix/lsteamclient.so exists in runner */
     int  fex_staged_in_app;     /* 1 if MIT FEX 2611.1 binaries are bundled in Blacksmith.app */
     int  patches_staged_in_app; /* 1 if wine-series.txt + bs_setup_wine.py exist in Blacksmith.app */
     int  clang_ready;           /* 1 if Xcode CLT clang is installed */

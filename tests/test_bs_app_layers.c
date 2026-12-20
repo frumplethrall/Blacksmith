@@ -72,6 +72,7 @@ static void populate_mock_self_app(const char *self_app) {
         "Contents/Resources/runtime/bin/arm64ec/vulkan-1.dll",
         "Contents/Resources/runtime/bin/i386/vulkan-1.dll",
         "Contents/Resources/wine-setup/bs_setup_wine.py",
+        "Contents/Resources/wine-setup/bs_build_lsteamclient.py",
         "Contents/Resources/wine-setup/patches/wine-series.txt",
         "Contents/Resources/wine-setup/fex/libwow64fex.so",
         "Contents/Resources/wine-setup/fex/libarm64ecfex.so",
@@ -171,8 +172,14 @@ int main(void) {
     (void)bs_os_chmod(ldr_exe, 0755u);
 
     int rc_imp = bs_app_layers_import_wine_app(app_data, self_app, src_wine, err, sizeof(err));
-    bs_app_wine_status_t wst2;
+    bs_app_wine_status_t wst2, wst3;
     int rc_pw1 = bs_app_layers_probe_wine(app_data, self_app, &wst2);
+    char lsc_so[640];
+    snprintf(lsc_so, sizeof(lsc_so),
+             "%s/Runners/BlacksmithWINE.app/Contents/SharedSupport/CrossOver/lib/wine/aarch64-unix/lsteamclient.so",
+             app_data);
+    (void)write_str(lsc_so, "MOCK_LSC");
+    int rc_pw2 = bs_app_layers_probe_wine(app_data, self_app, &wst3);
 
     char fex_xtajit[640], pe_vk[640], shf_w[640];
     snprintf(fex_xtajit, sizeof(fex_xtajit),
@@ -186,6 +193,7 @@ int main(void) {
           wst.fex_staged_in_app == 1 && wst.patches_staged_in_app == 1 &&
           rc_bad_wine == BS_APP_ERR_INVALID && rc_imp == BS_APP_OK &&
           rc_pw1 == BS_APP_OK && wst2.wine_installed == 1 && wst2.bridge_synced == 1 &&
+          wst2.lsteamclient_ready == 0 && rc_pw2 == BS_APP_OK && wst3.lsteamclient_ready == 1 &&
           bs_os_path_exists(fex_xtajit) && bs_os_path_exists(pe_vk) &&
           file_contains(shf_w, "id = shelf_wine1123") &&
           file_contains(shf_w, "Runners/BlacksmithWINE.app/Contents/SharedSupport/CrossOver"),

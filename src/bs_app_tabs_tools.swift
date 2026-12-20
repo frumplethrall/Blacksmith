@@ -202,7 +202,7 @@ internal struct BSRuntimesTab: View {
                             tone: model.wineStatus.bridgeSynced ? .ok : .warn
                         )
                     }
-                    Text("Blacksmith.app bundles zero LGPL Wine binaries. Setup downloads upstream Wine 11.23 from dl.winehq.org, applies Blacksmith's 63 patches locally, packages BlacksmithWINE.app with bundled MIT FEX-Emu 2611.1, and registers shelf_wine1123 inside Application Support/Blacksmith.")
+                    Text("Blacksmith.app bundles zero LGPL Wine binaries. Setup downloads upstream Wine 11.23 from dl.winehq.org, applies Blacksmith's 63 patches locally, builds guest_window-aware lsteamclient.so for 32-bit Steamworks, packages BlacksmithWINE.app with bundled MIT FEX-Emu 2611.1, and registers shelf_wine1123 inside Application Support/Blacksmith.")
                         .font(.system(size: 12))
                         .foregroundStyle(BSTheme.textSecondary)
                 }
@@ -226,10 +226,20 @@ internal struct BSRuntimesTab: View {
                     text: model.wineStatus.llvmMingwReady ? "✓ LLVM-MINGW READY" : "AUTO-FETCHES LLVM-MINGW",
                     tone: model.wineStatus.llvmMingwReady ? .ok : .sky
                 )
+                if model.wineStatus.wineInstalled {
+                    BSStatusBadge(
+                        text: model.wineStatus.lsteamclientReady ? "✓ 32-BIT STEAM BRIDGE" : "! REBUILD FOR 32-BIT STEAM",
+                        tone: model.wineStatus.lsteamclientReady ? .ok : .warn
+                    )
+                }
             }
 
             if !model.wineStatus.clangReady {
                 Text("Step 1: Click 'Install Xcode CLT' below to open Apple's installer, then click Rescan (or drop an existing BlacksmithWINE.app below).")
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(BSTheme.statusWarn)
+            } else if model.wineStatus.wineInstalled && !model.wineStatus.lsteamclientReady {
+                Text("Installed BlacksmithWINE.app is missing guest_window-patched lsteamclient.so (32-bit Steam games will crash in steamclient_init). Click 'Rebuild Upstream Wine 11.23 + FEX' below to build and install it.")
                     .font(.system(size: 11.5, design: .monospaced))
                     .foregroundStyle(BSTheme.statusWarn)
             } else if !model.wineStatus.llvmMingwReady && !model.wineStatus.wineInstalled {

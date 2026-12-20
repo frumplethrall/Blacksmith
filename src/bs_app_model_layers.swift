@@ -60,6 +60,7 @@ internal struct BSCastRow: Identifiable, Equatable {
 internal struct BSWineStatus: Equatable {
     var wineInstalled: Bool = false
     var bridgeSynced: Bool = false
+    var lsteamclientReady: Bool = false
     var fexStagedInApp: Bool = false
     var patchesStagedInApp: Bool = false
     var clangReady: Bool = false
@@ -357,6 +358,7 @@ extension BSAppModel {
         wineStatus = BSWineStatus(
             wineInstalled: raw.pointee.wine_installed != 0,
             bridgeSynced: raw.pointee.bridge_synced != 0,
+            lsteamclientReady: raw.pointee.lsteamclient_ready != 0,
             fexStagedInApp: raw.pointee.fex_staged_in_app != 0,
             patchesStagedInApp: raw.pointee.patches_staged_in_app != 0,
             clangReady: raw.pointee.clang_ready != 0,
@@ -396,7 +398,7 @@ extension BSAppModel {
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        var args = [scriptPath, "--app-data-dir", adDir, "--runtime-bin", runtimeBin]
+        var args = ["-B", scriptPath, "--app-data-dir", adDir, "--runtime-bin", runtimeBin]
         if !mingwBin.isEmpty {
             args.append(contentsOf: ["--llvm-mingw-dir", mingwBin])
         }
@@ -508,7 +510,7 @@ extension BSAppModel {
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        proc.arguments = [scriptPath, "--app-data-dir", adDir, "--runtime-bin", runtimeBin, "--install-llvm-mingw-only"]
+        proc.arguments = ["-B", scriptPath, "--app-data-dir", adDir, "--runtime-bin", runtimeBin, "--install-llvm-mingw-only"]
 
         let pipe = Pipe()
         proc.standardOutput = pipe

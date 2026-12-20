@@ -325,7 +325,7 @@ int bs_app_layers_probe_wine(const char *app_data_dir, const char *self_app_path
     if (bs_app_config_resolve(app_data_dir, &cfg) != BS_APP_OK) return BS_APP_ERR_INVALID;
     (void)snprintf(out->wine_app_path, sizeof(out->wine_app_path),
                    "%s/BlacksmithWINE.app", cfg.dirs[BS_CONFIG_DIR_WINE]);
-    char loader[768], ing[768], bsm[768], drv[768], shf[768];
+    char loader[768], ing[768], bsm[768], drv[768], lsc[768], shf[768];
     if (snprintf(loader, sizeof(loader),
                  "%s/Contents/SharedSupport/CrossOver/lib/wine/aarch64-unix/wine.app/Contents/MacOS/wine",
                  out->wine_app_path) < (int)sizeof(loader)) {
@@ -345,18 +345,25 @@ int bs_app_layers_probe_wine(const char *app_data_dir, const char *self_app_path
                               bs_os_path_exists(bsm) && bs_os_path_exists(drv) &&
                               bs_os_path_exists(shf)) ? 1 : 0;
     }
+    if (snprintf(lsc, sizeof(lsc),
+                 "%s/Contents/SharedSupport/CrossOver/lib/wine/aarch64-unix/lsteamclient.so",
+                 out->wine_app_path) < (int)sizeof(lsc)) {
+        out->lsteamclient_ready = (out->wine_installed && bs_os_path_exists(lsc)) ? 1 : 0;
+    }
     if (self_app_path && self_app_path[0]) {
-        char f1[768], f2[768], ps[768];
+        char f1[768], f2[768], ps[768], lb[768];
         (void)snprintf(out->setup_script_path, sizeof(out->setup_script_path),
                        "%s/Contents/Resources/wine-setup/bs_setup_wine.py", self_app_path);
         (void)snprintf(ps, sizeof(ps),
                        "%s/Contents/Resources/wine-setup/patches/wine-series.txt", self_app_path);
+        (void)snprintf(lb, sizeof(lb),
+                       "%s/Contents/Resources/wine-setup/bs_build_lsteamclient.py", self_app_path);
         (void)snprintf(f1, sizeof(f1),
                        "%s/Contents/Resources/wine-setup/fex/libwow64fex.dll", self_app_path);
         (void)snprintf(f2, sizeof(f2),
                        "%s/Contents/Resources/wine-setup/fex/libarm64ecfex.dll", self_app_path);
         out->patches_staged_in_app = (bs_os_path_exists(out->setup_script_path) &&
-                                      bs_os_path_exists(ps)) ? 1 : 0;
+                                      bs_os_path_exists(ps) && bs_os_path_exists(lb)) ? 1 : 0;
         out->fex_staged_in_app     = (bs_os_path_exists(f1) && bs_os_path_exists(f2)) ? 1 : 0;
     }
     out->clang_ready      = ly_has_xcode_clt();
