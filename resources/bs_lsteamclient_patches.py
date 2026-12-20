@@ -78,6 +78,50 @@ GUEST_WINDOW_PATCHES: tuple[tuple[str, str, str, int], ...] = (
         "    }\n",
         1,
     ),
+    # Patch 2: translate raw pointer union w_request->details via __wine_guest_u64_ptr
+    (
+        "unix_steam_matchmaking_manual.cpp",
+        "    if (w_request && w_request->details)\n"
+        "    {\n"
+        "        /* request->details is array of the latest gameserveritem_t version but so far the newer structures only\n"
+        "         * have added fields in the end. */\n"
+        "        memset( &w_request->details[params->iServer], 0, sizeof(w_request->details[params->iServer]) );\n"
+        "        memcpy( &w_request->details[params->iServer], item, sizeof(*item) );\n"
+        "    }\n",
+        "    gameserveritem_t_165 *details = w_request\n"
+        "        ? (gameserveritem_t_165 *)__wine_guest_u64_ptr( (UINT_PTR)w_request->details )\n"
+        "        : nullptr;\n"
+        "    if (details)\n"
+        "    {\n"
+        "        /* request->details is array of the latest gameserveritem_t version but so far the newer structures only\n"
+        "         * have added fields in the end. */\n"
+        "        memset( &details[params->iServer], 0, sizeof(details[params->iServer]) );\n"
+        "        memcpy( &details[params->iServer], item, sizeof(*item) );\n"
+        "    }\n",
+        1,
+    ),
+    # Patch 4a: pass wow64 flag into convert_SteamNetworkingConfigValue_t_array
+    (
+        "unix_steam_networking_manual.cpp",
+        "    convert_SteamNetworkingConfigValue_t_array conv( params->pOptions, params->nOptions );\n",
+        "    convert_SteamNetworkingConfigValue_t_array conv( params->pOptions, params->nOptions, wow64 );\n",
+        8,
+    ),
+    # Patch 4b: read 32-bit callback pointer slot in SetConfigValue under WoW64
+    (
+        "unix_steam_networking_manual.cpp",
+        "        if (!*(void **)(const void *)params->pArg) u_fn = NULL;\n"
+        "        params->_ret = iface->SetConfigValue( params->eValue, params->eScopeType,\n"
+        "                                              params->scopeObj, params->eDataType, &u_fn );\n"
+        "        if (params->_ret) *w_callback_ptr = *(void **)(const void *)params->pArg;\n",
+        "        void *guest_cb = wow64 ? (void *)(UINT_PTR)*(const uint32_t *)(const void *)params->pArg\n"
+        "                               : *(void **)(const void *)params->pArg;\n"
+        "        if (!guest_cb) u_fn = NULL;\n"
+        "        params->_ret = iface->SetConfigValue( params->eValue, params->eScopeType,\n"
+        "                                              params->scopeObj, params->eDataType, &u_fn );\n"
+        "        if (params->_ret) *w_callback_ptr = guest_cb;\n",
+        2,
+    ),
 )
 
 
