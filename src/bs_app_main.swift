@@ -421,6 +421,7 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
         let frame = NSRect(x: 0, y: 0, width: 1180, height: 760)
         let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
         let window = NSWindow(contentRect: frame, styleMask: style, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
         window.delegate = self
         window.title = "Blacksmith \(BS_APP_VER_STRING) — Apple Silicon Metal 4 Runtime"
         window.minSize = NSSize(width: 940, height: 620)
@@ -528,6 +529,13 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
         return !(model.installerBusy || model.wineSetupBusy || model.notprotonSetup.busy)
     }
 
+    func windowWillClose(_ notification: Notification) {
+        if let closed = notification.object as? NSWindow, closed === win {
+            closed.delegate = nil
+            win = nil
+        }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         _ = sender
         return (model.installerBusy || model.wineSetupBusy || model.notprotonSetup.busy) ? .terminateCancel : .terminateNow
@@ -536,11 +544,17 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
     func applicationWillTerminate(_ notification: Notification) {
         _ = notification
         model.markTerminating()
+        techCancellable?.cancel()
+        techCancellable = nil
         if observingWorkspace {
             NSWorkspace.shared.notificationCenter.removeObserver(self)
             observingWorkspace = false
         }
-        win?.delegate = nil
+        if let window = win {
+            window.delegate = nil
+            window.orderOut(nil)
+            win = nil
+        }
         waitForPendingOperations()
     }
 
