@@ -43,6 +43,16 @@ typedef struct bs_app_patron_item {
     uint32_t requires_count;
     char     provides[BS_APP_PATRON_MAX_CAPS][BS_APP_PATRON_CAP_LEN];
     char     requires[BS_APP_PATRON_MAX_CAPS][BS_APP_PATRON_CAP_LEN];
+    /* Optional static `<stem>.test` self-test profile (zero dlopen). */
+    uint32_t has_test;
+    uint32_t test_stage_ms;
+    uint32_t test_show_huds;
+    uint32_t test_requires_count;
+    char     test_kind[24];
+    char     test_name[64];
+    char     test_cap[64];
+    char     test_desc[160];
+    char     test_requires[BS_APP_PATRON_MAX_CAPS][BS_APP_PATRON_CAP_LEN];
 } bs_app_patron_item_t;
 
 typedef enum bs_app_conflict_kind {

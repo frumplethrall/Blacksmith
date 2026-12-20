@@ -87,6 +87,22 @@ static int ap_scan_patron_cb(const bs_patron_manifest_t *pm, const char *full_pa
     for (uint32_t i = 0u; i < it->requires_count; i++) {
         ap_copy_str(it->requires[i], sizeof(it->requires[i]), pm->requires[i]);
     }
+    bs_patron_test_spec_t ts;
+    (void)bs_mem_zero(NULL, &ts, sizeof(ts));
+    if (bs_shopkeep_patron_inspect_test(full_path, &ts) == BS_PATRON_MANIFEST_OK && ts.has_test) {
+        it->has_test       = 1u;
+        it->test_stage_ms  = ts.stage_ms;
+        it->test_show_huds = ts.show_huds;
+        ap_copy_str(it->test_kind, sizeof(it->test_kind), ts.kind);
+        ap_copy_str(it->test_name, sizeof(it->test_name), ts.name);
+        ap_copy_str(it->test_cap, sizeof(it->test_cap), ts.capability);
+        ap_copy_str(it->test_desc, sizeof(it->test_desc), ts.description);
+        it->test_requires_count = (ts.requires_count <= BS_APP_PATRON_MAX_CAPS)
+                                      ? ts.requires_count : BS_APP_PATRON_MAX_CAPS;
+        for (uint32_t i = 0u; i < it->test_requires_count; i++) {
+            ap_copy_str(it->test_requires[i], sizeof(it->test_requires[i]), ts.requires[i]);
+        }
+    }
     ctx->count++;
     return 0;
 }

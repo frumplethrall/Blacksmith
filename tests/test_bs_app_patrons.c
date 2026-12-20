@@ -219,6 +219,25 @@ int main(int argc, char **argv) {
         CHECK(avrc == BS_APP_OK && ac_cnt == 2u && saw_split == 1 && saw_newer == 1 && bad_compat == 0 &&
               compat_idx >= 0 && strcmp(compat_it.sdk_min_version, "0.4.0.0") == 0,
               "P12 ABI compat gate caught split + feature floor while passing compat & legacy (cnt=%u)", ac_cnt);
+
+        /* P13: static <stem>.test profile discovery (zero dlopen). */
+        char tf_path[320];
+        snprintf(tf_path, sizeof(tf_path), "%s/compat.patron/Contents/Resources/compat.test", abi_dir);
+        static const char kTestProfile[] =
+            "schema = 1\nname = Compat Triangle\nkind = graphics\ncapability = selftest.gfx.compat\n"
+            "requires = driver.vk, feature.overlay\nstage_ms = 2400\nshow_huds = 1\n"
+            "description = Renders a rotating triangle.\n";
+        (void)bs_os_write_file_atomic(tf_path, kTestProfile, sizeof(kTestProfile) - 1u);
+        (void)bs_app_patrons_reload(m_abi);
+        bs_app_patron_item_t t_yes, t_no;
+        (void)find_stem(m_abi, "compat", &t_yes);
+        (void)find_stem(m_abi, "legacy", &t_no);
+        CHECK(t_yes.has_test == 1u && strcmp(t_yes.test_kind, "graphics") == 0 &&
+              strcmp(t_yes.test_cap, "selftest.gfx.compat") == 0 && t_yes.test_stage_ms == 2400u &&
+              t_yes.test_show_huds == 1u && t_yes.test_requires_count == 2u &&
+              strcmp(t_yes.test_requires[0], "driver.vk") == 0 && t_no.has_test == 0u,
+              "P13 static .test discovery parsed kind='%s' cap='%s' reqs=%u (no-test=%u)",
+              t_yes.test_kind, t_yes.test_cap, t_yes.test_requires_count, t_no.has_test);
         bs_app_patrons_destroy(m_abi);
         (void)bs_os_remove_tree(abi_dir);
         (void)bs_os_unlink(abi_conf);
