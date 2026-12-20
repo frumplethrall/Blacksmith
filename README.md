@@ -53,7 +53,7 @@ flowchart TD
 
 ---
 
-## Inside the Desktop App (8 Tabs)
+## Inside the Desktop App (9 Tabs)
 
 | Tab | What It Manages |
 | :--- | :--- |
@@ -64,7 +64,8 @@ flowchart TD
 | **05 SHELVES** | Install and manage declarative runtime & storefront Shelves (`shelf_mono`, `shelf_steam`, `shelf_wine1123`) and Scene Casts (`vol.bsmith`) |
 | **06 STORES** | Connect Steam, manage NotProton Steam Play unlock, and register/restore the Blacksmith Steam compatibility tool |
 | **07 LOGS & CACHE** | Browse, refresh, and inspect crash-safe Nibbler **`.nibble`** diagnostic archives, configure dynamic **Nibbler & HUD hotkeys** (`hotkeys.conf`), and manage shader/PSO caches |
-| **08 DEVELOPER** | Install/update the standalone C23/C++20 **Blacksmith SDK** (`frumplethrall/Blacksmith.sdk`), test downward **Hardware Temper** presets (`apple_m1`..`apple_m5_max`), and toggle developer flags |
+| **08 CONFIG** | Hot-configurable Universal Configuration Manager for Blacksmith folder paths (`blacksmith.conf`) and Windows GPU Temper presets |
+| **09 DEVELOPER** | Install/update the standalone C23/C++20 **Blacksmith SDK** (`frumplethrall/Blacksmith.sdk`), test downward **Hardware Temper** presets (`apple_m1`..`apple_m5_max`), and toggle developer flags |
 
 ---
 

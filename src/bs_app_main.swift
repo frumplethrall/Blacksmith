@@ -388,11 +388,11 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
         toolsMenu.addItem(makeItem("Manage Shelves", action: #selector(onMenuTabShelves(_:)), key: "5"))
         toolsMenu.addItem(makeItem("Game Store Connectors", action: #selector(onMenuTabStores(_:)), key: "6"))
         toolsMenu.addItem(makeItem("Nibbler Archives & Cache", action: #selector(onMenuTabLogs(_:)), key: "7"))
-        toolsMenu.addItem(makeItem("Configuration", action: #selector(onMenuTabConfig(_:)), key: "9"))
+        toolsMenu.addItem(makeItem("Configuration", action: #selector(onMenuTabConfig(_:)), key: "8"))
         let devSep = NSMenuItem.separator()
         devSep.isHidden = !model.techDetails
         toolsMenu.addItem(devSep)
-        let devItem = makeItem("Developer & SDK", action: #selector(onMenuTabDeveloper(_:)), key: "8")
+        let devItem = makeItem("Developer & SDK", action: #selector(onMenuTabDeveloper(_:)), key: "9")
         devItem.isHidden = !model.techDetails
         toolsMenu.addItem(devItem)
         devSepMenuItem = devSep

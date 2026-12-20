@@ -532,7 +532,7 @@ internal struct BSRuntimesTab: View {
                     title: "Hardware Temper Profile",
                     desc: model.sysInfo.temperId.isEmpty
                         ? "Probing live Apple Silicon Temper profile via forge.temper.v1…"
-                        : "\(model.sysInfo.temperId) · \(model.sysInfo.chipName) · \(model.sysInfo.maxTexDim2D)px · \(model.sysInfo.maxTileKiB) KiB SRAM (configure overrides in 08 Developer).",
+                        : "\(model.sysInfo.temperId) · \(model.sysInfo.chipName) · \(model.sysInfo.maxTexDim2D)px · \(model.sysInfo.maxTileKiB) KiB SRAM (configure overrides in 09 Developer).",
                     badge: model.sysInfo.temperIsOverridden ? "OVERRIDE" : (model.sysInfo.temperId.isEmpty ? "PROBING" : "ACTIVE"),
                     tone: model.sysInfo.temperIsOverridden ? .warn : .ok
                 )

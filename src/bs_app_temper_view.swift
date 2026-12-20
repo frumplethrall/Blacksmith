@@ -1,6 +1,6 @@
 /*
  * BlacksmithApp/src/bs_app_temper_view.swift
- * Live Hardware-Family Temper Inspector & Developer Override UI (Tab 08).
+ * Live Hardware-Family Temper Inspector & Developer Override UI (Tab 09).
  *
  * Displays the active Apple Silicon Temper profile resolved straight from
  * `blacksmith.bsmith` ("forge.temper.v1" / bs_host_get_temper_profile), lets

@@ -21,8 +21,8 @@ internal enum BSAppTab: String, CaseIterable, Identifiable {
     case shelves
     case stores
     case logs
-    case developer
     case config
+    case developer
 
     var id: String { rawValue }
 
@@ -35,8 +35,8 @@ internal enum BSAppTab: String, CaseIterable, Identifiable {
         case .shelves: return "05 SHELVES"
         case .stores: return "06 STORES"
         case .logs: return "07 LOGS & CACHE"
-        case .developer: return "08 DEVELOPER"
-        case .config: return "09 CONFIG"
+        case .config: return "08 CONFIG"
+        case .developer: return "09 DEVELOPER"
         }
     }
 }
@@ -427,7 +427,7 @@ internal final class BSAppModel: ObservableObject {
         techDetails = enabled
         if enabled {
             probeSdkAsync()
-            showToast("Technical Details unlocked — 08 DEVELOPER tab available", canUndo: false)
+            showToast("Technical Details unlocked — 09 DEVELOPER tab available", canUndo: false)
         } else if activeTab == .developer {
             activeTab = .overview
         }
@@ -1366,7 +1366,7 @@ internal final class BSAppModel: ObservableObject {
         activeModal = .compatSnippet
     }
 
-    // MARK: - Tab 08: Developer & Out-of-Tree Patron SDK
+    // MARK: - Tab 09: Developer & Out-of-Tree Patron SDK
 
     private func makeCDevFlags(_ f: BSDevFlags) -> bs_app_dev_flags_t {
         var out = bs_app_dev_flags_t()

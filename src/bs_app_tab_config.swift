@@ -1,6 +1,6 @@
 /*
  * BlacksmithApp/src/bs_app_tab_config.swift
- * Tab 09: Hot-Configurable Universal Configuration Manager.
+ * Tab 08: Hot-Configurable Universal Configuration Manager.
  * Displays ONLY safe logical labels or leaf tags (never full host paths).
  */
 import SwiftUI

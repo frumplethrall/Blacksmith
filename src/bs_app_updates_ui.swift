@@ -88,10 +88,10 @@ internal extension BSAppModel {
                 || !installerState.notprotonSteamHooked
         case .logs:
             return false
-        case .developer:
-            return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_DEVELOPER)) != 0
         case .config:
             return false
+        case .developer:
+            return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_DEVELOPER)) != 0
         }
     }
 

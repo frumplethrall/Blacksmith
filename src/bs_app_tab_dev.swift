@@ -1,6 +1,6 @@
 /*
  * BlacksmithApp/src/bs_app_tab_dev.swift
- * Tab 08: Developer & Out-of-Tree Patron SDK (unlocked when Technical Details is ON).
+ * Tab 09: Developer & Out-of-Tree Patron SDK (unlocked when Technical Details is ON).
  *
  * Wired 100% to pure-C23 `bs_app_dev_*` backed by `blacksmith.bsmith`:
  *   - Real SDK probe, atomic install/verify/uninstall to ~/Library/Application Support/Blacksmith/SDK
