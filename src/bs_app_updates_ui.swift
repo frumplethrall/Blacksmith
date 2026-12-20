@@ -360,7 +360,7 @@ internal struct BSAppUpdateBanner: View {
                                  : "Blacksmith Forge Core Runtime Not Yet Installed in App Support")
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(BSTheme.textPrimary)
-                            Text("Installs directly into \(model.displayPath(model.appDataDir))/Runtime and automatically syncs your Wine bridge.")
+                            Text("Installs directly into \(model.displayPath(model.forgeDir)) and automatically syncs your Wine bridge.")
                                 .font(.system(size: 12))
                                 .foregroundStyle(BSTheme.textSecondary)
                         }
@@ -409,7 +409,7 @@ internal struct BSCoreRuntimeUpdateCard: View {
                             tone: updAvail ? .warn : (installed ? .ok : .warn)
                         )
                     }
-                    Text("Managed inside \(model.displayPath(model.appDataDir))/Runtime from frumplethrall/Blacksmith.forge. Updating Core atomically replaces Runtime/ and automatically re-syncs BlacksmithWINE.app when installed.")
+                    Text("Managed inside \(model.displayPath(model.forgeDir)) from frumplethrall/Blacksmith.forge. Updating Core atomically replaces Forge Runtime and automatically re-syncs BlacksmithWINE.app when installed.")
                         .font(.system(size: 12))
                         .foregroundStyle(BSTheme.textSecondary)
                 }

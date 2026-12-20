@@ -23,6 +23,7 @@ SWIFT_UI_VIEW_FILES = (
     "src/bs_app_tabs_core.swift",
     "src/bs_app_tabs_tools.swift",
     "src/bs_app_tab_dev.swift",
+    "src/bs_app_tab_config.swift",
     "src/bs_app_modals.swift",
     "src/bs_app_hotkeys_view.swift",
     "src/bs_app_temper_view.swift",
@@ -30,16 +31,17 @@ SWIFT_UI_VIEW_FILES = (
 )
 SWIFT_RAW_UI_PATH_RE = re.compile(
     r"\\\(\s*(?:"
-    r"model\.(?:appDataDir|patronsDir|shelvesDir|castsDir|runnersDir|"
+    r"model\.(?:appDataDir|patronsDir|forgeDir|logsDir|configDir|cacheDir|shelvesDir|castsDir|runnersDir|"
     r"patronsConfPath|devFlagsConfPath|hotkeysConfPath|sdkDir|sdkInfo\.installPath|"
     r"homeDir)|"
     r"[A-Za-z_][A-Za-z0-9_]*\.(?:fullPath|blacksmithDir|nibblerDir)"
     r")\s*\)|"
     r"\bText\(\s*(?:"
-    r"model\.(?:appDataDir|patronsDir|shelvesDir|castsDir|runnersDir|"
+    r"model\.(?:appDataDir|patronsDir|forgeDir|logsDir|configDir|cacheDir|shelvesDir|castsDir|runnersDir|"
     r"patronsConfPath|devFlagsConfPath|hotkeysConfPath|sdkDir|sdkInfo\.installPath)|"
     r"[A-Za-z_][A-Za-z0-9_]*\.(?:fullPath|blacksmithDir|nibblerDir|path)"
-    r")\s*\)"
+    r")\s*\)|"
+    r"Library/Application Support/Blacksmith"
 )
 STATIC_INLINE_OR_LEAK_RE = re.compile(
     r"^[ \t]*static[ \t]+(?:inline[ \t]+)?[A-Za-z_]|"
@@ -211,6 +213,8 @@ def run_self_test():
         sys.exit("[FAIL] audit_app self-test: missed raw unredacted path interpolation in SwiftUI view")
     if not verify_source_text("src/bs_app_tabs_tools.swift", "Text(game.blacksmithDir)\n"):
         sys.exit("[FAIL] audit_app self-test: missed raw unredacted Text(path) in SwiftUI view")
+    if not verify_source_text("src/bs_app_tab_config.swift", 'Text("~/Library/Application Support/Blacksmith")\n'):
+        sys.exit("[FAIL] audit_app self-test: missed hardcoded Library/Application Support/Blacksmith path in UI view")
     if verify_source_text("src/bs_app_tabs_tools.swift", "Text(model.displayPath(game.blacksmithDir))\n"):
         sys.exit("[FAIL] audit_app self-test: false positive on displayPath()-wrapped SwiftUI view")
     exp_v = {"BS_APP_PLIST_SHORT_VER": "0.1.5", "BS_APP_PLIST_BUILD_VER": "0", "BS_APP_VER_STRING": "0.1.5.0"}

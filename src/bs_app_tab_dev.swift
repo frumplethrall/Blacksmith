@@ -64,7 +64,7 @@ internal struct BSDeveloperTab: View {
                 }
             case "forge.audio.v1":
                 if caps.contains("audio.") { matched.append(p.stem) }
-            case "forge.temper.v1":
+            case "forge.temper.v1", "forge.config.v1":
                 return "All Patrons"
             default:
                 break
@@ -81,7 +81,7 @@ internal struct BSDeveloperTab: View {
         case "forge.sync.v1": return "vk, vkd3d"
         case "forge.display.v1": return "vk, display"
         case "forge.audio.v1": return "CoreAudio Patrons"
-        case "forge.temper.v1": return "All Patrons"
+        case "forge.temper.v1", "forge.config.v1": return "All Patrons"
         case "host.window.v1": return "overlay, gdi, display"
         default: return "Any Patron"
         }
