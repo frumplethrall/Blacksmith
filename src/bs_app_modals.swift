@@ -22,6 +22,8 @@ internal struct BSModalOverlayHost: View {
             switch model.activeModal {
             case .preflight:
                 BSPreflightModal(model: model)
+            case .testBuild:
+                EmptyView()
             case .about:
                 BSAboutModal(model: model)
             case .compatSnippet:

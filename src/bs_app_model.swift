@@ -49,6 +49,7 @@ internal enum BSLogsSubView: String {
 internal enum BSModalSheet: Equatable {
     case none
     case preflight
+    case testBuild
     case about
     case compatSnippet
     case scaffold
@@ -118,6 +119,7 @@ internal struct BSPatronRow: Identifiable, Equatable {
     let isBundle: Bool
     let provides: [String]
     let requires: [String]
+    let testMeta: BSPatronTestMeta
 
     var id: String { stem }
 }
@@ -324,6 +326,8 @@ internal final class BSAppModel: ObservableObject {
     @Published var patronsConfPath: String = ""
 
     @Published var preflight = BSPreflightResult()
+    @Published var testBuild = BSTestBuildState()
+    internal var testBuildProcess: Process? = nil
     @Published var shelves: [BSShelfRow] = []
     @Published var casts: [BSCastRow] = []
     @Published var wineStatus = BSWineStatus()
@@ -682,7 +686,8 @@ internal final class BSAppModel: ObservableObject {
                     sdkAbi: raw.pointee.sdk_abi,
                     isBundle: raw.pointee.is_bundle != 0,
                     provides: provs,
-                    requires: reqs
+                    requires: reqs,
+                    testMeta: Self.readPatronTestMeta(raw)
                 ))
             }
         }
