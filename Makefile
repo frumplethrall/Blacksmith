@@ -51,7 +51,7 @@ APP_SWIFT_SRCS := src/bs_app_main.swift src/bs_app_theme.swift src/bs_app_model.
                   src/bs_app_config_model.swift src/bs_app_model_layers.swift src/bs_app_hotkeys_view.swift \
                   src/bs_app_updates_ui.swift \
                   src/bs_app_tabs_core.swift src/bs_app_tabs_tools.swift \
-                  src/bs_app_temper_view.swift src/bs_app_tab_dev.swift src/bs_app_modals.swift
+                  src/bs_app_temper_view.swift src/bs_app_tab_dev.swift src/bs_app_tab_config.swift src/bs_app_modals.swift
 APP_MAIN_OBJ   := $(OBJ)/app_bs_app_main.o
 
 .PHONY: all app audit test release dist-thin dist clean

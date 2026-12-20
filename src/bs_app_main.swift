@@ -388,6 +388,7 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
         toolsMenu.addItem(makeItem("Manage Shelves", action: #selector(onMenuTabShelves(_:)), key: "5"))
         toolsMenu.addItem(makeItem("Game Store Connectors", action: #selector(onMenuTabStores(_:)), key: "6"))
         toolsMenu.addItem(makeItem("Nibbler Archives & Cache", action: #selector(onMenuTabLogs(_:)), key: "7"))
+        toolsMenu.addItem(makeItem("Configuration", action: #selector(onMenuTabConfig(_:)), key: "9"))
         let devSep = NSMenuItem.separator()
         devSep.isHidden = !model.techDetails
         toolsMenu.addItem(devSep)
@@ -463,6 +464,7 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
     @objc private func onMenuTabShelves(_ sender: Any?) { _ = sender; model.activeTab = .shelves }
     @objc private func onMenuTabStores(_ sender: Any?) { _ = sender; model.activeTab = .stores }
     @objc private func onMenuTabLogs(_ sender: Any?) { _ = sender; model.activeTab = .logs }
+    @objc private func onMenuTabConfig(_ sender: Any?) { _ = sender; model.activeTab = .config }
     @objc private func onMenuTabDeveloper(_ sender: Any?) {
         _ = sender
         if !model.techDetails { model.setTechDetails(true) }

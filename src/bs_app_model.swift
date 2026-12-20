@@ -22,6 +22,7 @@ internal enum BSAppTab: String, CaseIterable, Identifiable {
     case stores
     case logs
     case developer
+    case config
 
     var id: String { rawValue }
 
@@ -35,6 +36,7 @@ internal enum BSAppTab: String, CaseIterable, Identifiable {
         case .stores: return "06 STORES"
         case .logs: return "07 LOGS & CACHE"
         case .developer: return "08 DEVELOPER"
+        case .config: return "09 CONFIG"
         }
     }
 }

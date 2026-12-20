@@ -90,6 +90,8 @@ internal extension BSAppModel {
             return false
         case .developer:
             return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_DEVELOPER)) != 0
+        case .config:
+            return false
         }
     }
 

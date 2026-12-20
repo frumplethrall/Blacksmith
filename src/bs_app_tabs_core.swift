@@ -28,6 +28,7 @@ internal struct BSWorkspaceRootView: View {
                         case .stores: BSStoresTab(model: model)
                         case .logs: BSLogsAndCacheTab(model: model)
                         case .developer: BSDeveloperTab(model: model)
+                        case .config: BSConfigTab(model: model)
                         }
                     }
                     .padding(20)
