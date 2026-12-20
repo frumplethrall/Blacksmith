@@ -14,6 +14,7 @@
 #include "bs_app_layers.h"
 #include "bs_app_patrons.h"
 #include "bs_app_runtime.h"
+#include "bs_app_selftest.h"
 #include "bs_app_updates.h"
 #include "bs_app_version.h"
 #include "bs_bellows_mem_ops.h"
