@@ -204,9 +204,6 @@ private func launchPatronsTabDetached(selfApp: String, patronsDir: String) {
 private func runWarnMissingCapAlert(_ opts: CliOpts, selfApp: String, patronsDir: String, homeDir: String) -> Int32 {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
-    if let appIcon = BSBrandAssets.loadImage(named: "AppIcon", ext: "icns") {
-        app.applicationIconImage = appIcon
-    }
     app.activate()
 
     let game = (opts.warnGame.flatMap { $0.isEmpty ? nil : $0 }) ?? "This game"
@@ -481,9 +478,6 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = notification
-        if let appIcon = BSBrandAssets.loadImage(named: "AppIcon", ext: "icns") {
-            NSApplication.shared.applicationIconImage = appIcon
-        }
         NSWorkspace.shared.notificationCenter.addObserver(
             self,
             selector: #selector(onWorkspaceAppTerminated(_:)),
