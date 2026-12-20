@@ -1003,6 +1003,9 @@ internal struct BSLogsAndCacheTab: View {
     @ObservedObject var model: BSAppModel
     @State private var onlyWithData: Bool = true
     @State private var gameFilterQuery: String = ""
+    @State private var visitedCacheSinceNibbler: Bool = false
+    @State private var nibblerPeeking: Bool = false
+    @State private var nibblerPeekGen: UInt64 = 0
 
     private var visibleGames: [BSGameRow] {
         let q = gameFilterQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -1031,19 +1034,58 @@ internal struct BSLogsAndCacheTab: View {
         }
     }
 
+    private func triggerNibblerPeek() {
+        nibblerPeekGen &+= 1
+        let gen = nibblerPeekGen
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.58)) {
+            nibblerPeeking = true
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+            guard nibblerPeekGen == gen else { return }
+            withAnimation(.easeIn(duration: 0.28)) {
+                nibblerPeeking = false
+            }
+        }
+    }
+
     var body: some View {
         let withDataCount = model.games.filter { $0.nibbleCount > 0 || $0.cacheFileCount > 0 }.count
 
         BSSectionHeader(kicker: "Per-Game Diagnostics & Shader Cache", title: "Nibbler .nibble Archives & Cache") {
             HStack(spacing: 4) {
-                Button("Nibbler Archives") { model.logsSubView = .nibbler }
-                    .buttonStyle(BSButtonStyle(kind: .filter(model.logsSubView == .nibbler)))
-                Button("Blacksmith Cache (\(model.cacheFiles.count))") { model.logsSubView = .cache }
-                    .buttonStyle(BSButtonStyle(kind: .filter(model.logsSubView == .cache)))
+                Button("Nibbler Archives") {
+                    let shouldPeek = visitedCacheSinceNibbler && model.logsSubView == .cache
+                    model.logsSubView = .nibbler
+                    if shouldPeek {
+                        visitedCacheSinceNibbler = false
+                        triggerNibblerPeek()
+                    }
+                }
+                .buttonStyle(BSButtonStyle(kind: .filter(model.logsSubView == .nibbler)))
+                .background(alignment: .top) {
+                    BSNibblerPeekSprite(peeking: nibblerPeeking)
+                        .frame(width: 48, height: 32, alignment: .bottom)
+                        .clipped()
+                        .offset(y: -29)
+                        .allowsHitTesting(false)
+                }
+                Button("Blacksmith Cache (\(model.cacheFiles.count))") {
+                    visitedCacheSinceNibbler = true
+                    nibblerPeekGen &+= 1
+                    if nibblerPeeking {
+                        withAnimation(.easeIn(duration: 0.16)) { nibblerPeeking = false }
+                    }
+                    model.logsSubView = .cache
+                }
+                .buttonStyle(BSButtonStyle(kind: .filter(model.logsSubView == .cache)))
             }
         }
         .onAppear {
             model.reloadGames()
+        }
+        .onDisappear {
+            nibblerPeekGen &+= 1
+            nibblerPeeking = false
         }
 
         // Scalable Game Selector Command Bar (zero clipping for 1..256 games)

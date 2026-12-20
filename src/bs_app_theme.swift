@@ -492,3 +492,22 @@ internal struct BSBrandWordmark: View {
         }
     }
 }
+
+internal struct BSNibblerPeekSprite: View {
+    let peeking: Bool
+    @State private var spriteImage: NSImage? = BSBrandAssets.loadImage(named: "nibbler_peek")
+
+    var body: some View {
+        Group {
+            if let nsImg = spriteImage {
+                Image(nsImage: nsImg)
+                    .interpolation(.none)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 38, height: 30)
+                    .offset(y: peeking ? 2 : 32)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}

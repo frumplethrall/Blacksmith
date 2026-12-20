@@ -476,7 +476,7 @@ def main():
         with open(icns_path, "rb") as f:
             if f.read(4) != b"icns":
                 errs.append("Contents/Resources/AppIcon.icns does not start with valid 'icns' header")
-    for ui_asset in ("blacksmith_icon.png", "blacksmith_wordmark.png"):
+    for ui_asset in ("blacksmith_icon.png", "blacksmith_wordmark.png", "nibbler_peek.png"):
         ap_png = os.path.join(args.app, "Contents", "Resources", ui_asset)
         if not os.path.isfile(ap_png):
             errs.append(f"missing Contents/Resources/{ui_asset}")
