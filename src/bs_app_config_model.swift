@@ -83,4 +83,72 @@ extension BSAppModel {
     }
 
     internal func destroyNativeHandles() { bs_app_patrons_destroy(patronsMgr); bs_app_installer_destroy(inst) }
+
+    internal func hotReloadConfig(_ newCfg: bs_config_paths_t, status: String) {
+        applyConfigPaths(newCfg)
+        let pConf = "\(configDir)/patrons.conf"
+        let newPat: OpaquePointer? = patronsDir.withCString { d in pConf.withCString { c in bs_app_patrons_create(d, c) } }
+        var newInst: OpaquePointer? = nil
+        if let deps = appAllocZeroed(bs_app_installer_deps_t.self) {
+            defer { bs_mem_host_free(nil, deps) }
+            newInst = homeDir.withCString { h in appsDir.withCString { a in selfAppPath.withCString { s in appDataDir.withCString { ad in
+                deps.pointee.home_dir = h; deps.pointee.applications_dir = a
+                deps.pointee.self_app_path = s; deps.pointee.app_data_dir = ad
+                deps.pointee.is_steam_running_fn = appIsSteamRunning
+                return bs_app_installer_create(deps)
+            } } } }
+        }
+        if let np = newPat { let old = patronsMgr; patronsMgr = np; bs_app_patrons_destroy(old) }
+        if let ni = newInst { let old = inst; inst = ni; bs_app_installer_destroy(old) }
+        refreshAllSync(); loadDevFlagsSync(); probeSdkAsync(); checkUpdatesAsync(silent: true)
+        configStatusMessage = status
+        showToast(status, canUndo: false)
+    }
+
+    func setConfigFolder(kind: UInt32, newPath: String?) {
+        guard !(installerBusy || wineSetupBusy || notprotonSetup.busy) else {
+            showToast("Wait for active install or setup to finish before changing folders.", canUndo: false); return
+        }
+        var nextCfg = bs_config_paths_t()
+        guard let errBuf = appAllocZeroed(CChar.self, count: 256) else { return }
+        defer { bs_mem_host_free(nil, errBuf) }
+        let k = bs_config_dir_kind_t(rawValue: kind)
+        let rc: Int32 = homeDir.withCString { h in
+            if let np = newPath, !np.isEmpty { return np.withCString { bs_app_config_set_dir(nil, k, $0, h, &nextCfg, errBuf, 256) } }
+            return bs_app_config_set_dir(nil, k, nil, h, &nextCfg, errBuf, 256)
+        }
+        guard rc == BS_APP_OK.rawValue else {
+            let msg = (errBuf.pointee != 0) ? String(cString: errBuf) : "Unable to update folder location"
+            configStatusMessage = msg; showToast(msg, canUndo: false); return
+        }
+        let label = bs_shopkeep_config_dir_label(k).map { String(cString: $0) } ?? "Folder"
+        hotReloadConfig(nextCfg, status: (newPath == nil) ? "Reset \(label) to default (live)" : "Switched \(label) live")
+    }
+
+    func resetAllConfigFolders() {
+        guard !(installerBusy || wineSetupBusy || notprotonSetup.busy) else {
+            showToast("Wait for active install or setup to finish before resetting folders.", canUndo: false); return
+        }
+        var nextCfg = bs_config_paths_t()
+        guard let errBuf = appAllocZeroed(CChar.self, count: 256) else { return }
+        defer { bs_mem_host_free(nil, errBuf) }
+        let rc = homeDir.withCString { bs_app_config_reset_all(nil, $0, &nextCfg, errBuf, 256) }
+        guard rc == BS_APP_OK.rawValue else { showToast("Failed to reset folders", canUndo: false); return }
+        hotReloadConfig(nextCfg, status: "Reset all Blacksmith folders to defaults (live)")
+    }
+
+    func revealConfigFolder(kind: UInt32) {
+        let dir = Self.readConfigDir(configPaths, bs_config_dir_kind_t(rawValue: kind))
+        guard !dir.isEmpty else { return }
+        _ = dir.withCString { bs_os_mkdir_p($0) }
+        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: dir)
+    }
+
+    func promptChooseConfigFolder(kind: UInt32) {
+        let panel = NSOpenPanel()
+        let label = bs_shopkeep_config_dir_label(bs_config_dir_kind_t(rawValue: kind)).map { String(cString: $0) } ?? "Folder"
+        panel.title = "Choose \(label)"
+        panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
+        if panel.runModal() == .OK, let url = panel.url { setConfigFolder(kind: kind, newPath: url.path) }
+    }
 }
