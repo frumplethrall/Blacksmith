@@ -21,6 +21,9 @@ RAW_MEM_RE = re.compile(
 SWIFT_UNSAFE_ZERO_IDX_RE = re.compile(r"\.[A-Za-z_][A-Za-z0-9_]*\s*\[\s*0\s*\]")
 SWIFT_NSWINDOW_INIT_RE = re.compile(r"\bNSWindow\s*\(")
 SWIFT_RELEASED_FALSE_RE = re.compile(r"\.isReleasedWhenClosed\s*=\s*false\b")
+SWIFT_NSHOSTING_INIT_RE = re.compile(r"\bNSHostingView\s*\(")
+SWIFT_SIZING_EMPTY_RE = re.compile(r"\.sizingOptions\s*=\s*\[\s*\]")
+SWIFT_VERTICAL_FIXEDSIZE_RE = re.compile(r"\.fixedSize\s*\(\s*horizontal\s*:\s*false\s*,\s*vertical\s*:\s*true\s*\)")
 SWIFT_OPGROUP_MANUAL_RE = re.compile(r"\bopGroup\.(?:enter|leave)\s*\(")
 SWIFT_APP_ICON_OVERRIDE_RE = re.compile(r"\.applicationIconImage\s*=")
 SWIFT_UI_VIEW_FILES = (
@@ -103,6 +106,18 @@ def verify_source_text(rel: str, text: str) -> list[str]:
                         f"{rel}:{ln_no}: programmatic NSWindow must set isReleasedWhenClosed = false "
                         "(prevents AppKit over-release / EXC_BAD_ACCESS under Swift ARC)"
                     )
+            if SWIFT_NSHOSTING_INIT_RE.search(ln):
+                host_block = "\n".join(lines[ln_no - 1:ln_no + 6])
+                if not SWIFT_SIZING_EMPTY_RE.search(host_block):
+                    errs.append(
+                        f"{rel}:{ln_no}: NSHostingView must set sizingOptions = [] "
+                        "(prevents SwiftUI minSize queries from expanding NSWindow offscreen)"
+                    )
+            if rel in ("src/bs_app_modals.swift", "src/bs_app_selftest_ui.swift") and SWIFT_VERTICAL_FIXEDSIZE_RE.search(ln):
+                errs.append(
+                    f"{rel}:{ln_no}: .fixedSize(horizontal: false, vertical: true) forbidden in modal overlays "
+                    "(use explicit .frame(width:) + .frame(maxWidth: .infinity, alignment: .leading))"
+                )
             if SWIFT_OPGROUP_MANUAL_RE.search(ln):
                 errs.append(
                     f"{rel}:{ln_no}: manual opGroup.enter()/leave() forbidden "
@@ -236,6 +251,14 @@ def run_self_test():
         sys.exit("[FAIL] audit_app self-test: missed programmatic NSWindow without isReleasedWhenClosed = false")
     if verify_source_text("src/main.swift", "let w = NSWindow(contentRect: r, styleMask: s, backing: .buffered, defer: false)\nw.isReleasedWhenClosed = false\nw.delegate = self\n"):
         sys.exit("[FAIL] audit_app self-test: false positive on NSWindow with isReleasedWhenClosed = false")
+    if not verify_source_text("src/main.swift", "window.contentView = NSHostingView(rootView: v)\n"):
+        sys.exit("[FAIL] audit_app self-test: missed NSHostingView without sizingOptions = []")
+    if verify_source_text("src/main.swift", "let hv = NSHostingView(rootView: v)\nhv.sizingOptions = []\nwindow.contentView = hv\n"):
+        sys.exit("[FAIL] audit_app self-test: false positive on NSHostingView with sizingOptions = []")
+    if not verify_source_text("src/bs_app_modals.swift", "Text(s).fixedSize(horizontal: false, vertical: true)\n"):
+        sys.exit("[FAIL] audit_app self-test: missed vertical fixedSize in modal overlay")
+    if verify_source_text("src/bs_app_modals.swift", "Text(s).frame(maxWidth: .infinity, alignment: .leading)\n"):
+        sys.exit("[FAIL] audit_app self-test: false positive on bounded modal text")
     if not verify_source_text("src/upd.swift", "opGroup.enter()\nDispatchQueue.main.async { self.opGroup.leave() }\n"):
         sys.exit("[FAIL] audit_app self-test: missed manual opGroup.enter()/leave()")
     if verify_source_text("src/upd.swift", "DispatchQueue.global(qos: .userInitiated).async(group: opGroup) {}\n"):
