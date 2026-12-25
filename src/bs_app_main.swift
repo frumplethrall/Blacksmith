@@ -464,7 +464,11 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
     }
 
     private func buildWindow() {
-        let frame = NSRect(x: 0, y: 0, width: 1180, height: 760)
+        let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 1140)
+        let targetW = min(CGFloat(1180), max(CGFloat(940), visible.width - 40))
+        let targetH = min(CGFloat(1090), max(CGFloat(620), visible.height - 48))
+        let frame = NSRect(x: 0, y: 0, width: targetW, height: targetH)
         let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
         let window = NSWindow(contentRect: frame, styleMask: style, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -474,7 +478,9 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = BSTheme.nsBgCanvas
         window.contentView = NSHostingView(rootView: BSWorkspaceRootView(model: model))
-        window.center()
+        let originX = round(visible.midX - window.frame.width * 0.5)
+        let originY = round(visible.midY - window.frame.height * 0.5)
+        window.setFrameOrigin(NSPoint(x: originX, y: originY))
         win = window
         window.makeKeyAndOrderFront(nil)
     }
