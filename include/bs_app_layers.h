@@ -69,6 +69,24 @@ int bs_app_layers_remove_shelf(const char *app_data_dir, const char *shelf_id,
 int bs_app_layers_set_default_runner_shelf(const char *app_data_dir, const char *shelf_id,
                                            char *err_buf, size_t err_cap);
 
+typedef struct bs_app_launch_req {
+    const char        *app_data_dir;
+    const char        *self_app_path;
+    const char        *runner_id;
+    const char        *executable_path;
+    const char *const *args;
+    uint32_t           arg_count;
+    const char        *working_dir;
+    const char        *log_path;
+    int                is_native_darwin;
+} bs_app_launch_req_t;
+
+int bs_app_layers_ensure_native_runner_shelf(const char *app_data_dir,
+                                             char *err_buf, size_t err_cap);
+int bs_app_layers_launch_executable(const bs_app_launch_req_t *req,
+                                    int *out_exit_code,
+                                    char *err_buf, size_t err_cap);
+
 int bs_app_layers_probe_wine(const char *app_data_dir, const char *self_app_path,
                              bs_app_wine_status_t *out);
 int bs_app_layers_apply_wine_bridge(const char *app_data_dir, const char *self_app_path,

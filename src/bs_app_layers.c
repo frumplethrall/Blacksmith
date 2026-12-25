@@ -755,3 +755,43 @@ int bs_app_layers_set_default_runner_shelf(const char *app_data_dir, const char 
     }
     return BS_APP_OK;
 }
+
+int bs_app_layers_ensure_native_runner_shelf(const char *app_data_dir,
+                                             char *err_buf, size_t err_cap) {
+    ly_err(err_buf, err_cap, "");
+    if (!app_data_dir || !app_data_dir[0]) {
+        ly_err(err_buf, err_cap, "Invalid App Data directory");
+        return BS_APP_ERR_INVALID;
+    }
+    bs_config_paths_t cfg;
+    if (bs_app_config_resolve(app_data_dir, &cfg) != BS_APP_OK ||
+        bs_shopkeep_config_ensure_dirs(&cfg) != BS_CONFIG_OK) {
+        ly_err(err_buf, err_cap, "Failed to prepare Shelves directory");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    char dir_p[640], conf_p[700];
+    if (snprintf(dir_p, sizeof(dir_p), "%s/shelf_native_darwin",
+                 cfg.dirs[BS_CONFIG_DIR_SHELVES]) >= (int)sizeof(dir_p) ||
+        snprintf(conf_p, sizeof(conf_p), "%s/shelf.conf", dir_p) >= (int)sizeof(conf_p)) {
+        return BS_APP_ERR_INVALID;
+    }
+    if (bs_os_mkdir_p(dir_p) != 0) {
+        ly_err(err_buf, err_cap, "Failed to create shelf_native_darwin folder");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    static const char kNativeShelfConf[] =
+        "# Blacksmith Native macOS Runner Shelf (Apple Silicon)\n"
+        "id = shelf_native_darwin\n"
+        "title = Native macOS (Apple Silicon)\n"
+        "family = native\n"
+        "version = 1.0\n"
+        "kind = runner\n"
+        "default = 0\n"
+        "abi = darwin_arm64\n"
+        "forbids_abi = x86,x64,guest_window,arm64_x18,arm64ec_x18\n";
+    if (bs_os_write_file_atomic(conf_p, kNativeShelfConf, sizeof(kNativeShelfConf) - 1u) != 0) {
+        ly_err(err_buf, err_cap, "Failed to write native runner shelf.conf");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    return BS_APP_OK;
+}
