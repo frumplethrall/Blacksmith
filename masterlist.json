@@ -17,7 +17,7 @@
     "id": "blacksmith-forge",
     "name": "Blacksmith Forge (Metal 4 Runtime & Core Payload)",
     "repo": "frumplethrall/Blacksmith.forge",
-    "version": "0.4.6.0",
+    "version": "0.4.7.0",
     "abi_gen": 4,
     "source_url": "https://raw.githubusercontent.com/frumplethrall/Blacksmith.forge/main/blacksmith-source.json",
     "release_manifest_url": "https://github.com/frumplethrall/Blacksmith.forge/releases/latest/download/blacksmith-source.json"
@@ -26,7 +26,7 @@
     "id": "blacksmith-sdk",
     "name": "Blacksmith SDK (C23 / C++20 Patron & Recomp SDK)",
     "repo": "frumplethrall/Blacksmith.sdk",
-    "version": "0.4.6.0",
+    "version": "0.4.7.0",
     "abi_gen": 4,
     "source_url": "https://raw.githubusercontent.com/frumplethrall/Blacksmith.sdk/main/blacksmith-source.json",
     "release_manifest_url": "https://github.com/frumplethrall/Blacksmith.sdk/releases/latest/download/blacksmith-source.json"
