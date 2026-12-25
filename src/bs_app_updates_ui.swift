@@ -736,3 +736,65 @@ internal struct BSMasterlistShelvesAndCastsSection: View {
         .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
     }
 }
+
+internal struct BSRecommendedFirstPatronsCard: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        let total = model.starterPatronSpecs.count
+        let done = model.starterPatronsInstalledCount
+        let busy = (model.activeInstallKey == "starter-patrons")
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("RECOMMENDED FIRST PATRONS")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(BSTheme.sky)
+                    Text("Core Graphics, Windowing & Overlay Starter Pack")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(BSTheme.textPrimary)
+                }
+                Spacer()
+                BSStatusBadge(
+                    text: model.starterPatronsInstalled ? "READY (\(done)/\(total))" : "\(done)/\(total) INSTALLED",
+                    tone: model.starterPatronsInstalled ? .ok : .warn
+                )
+            }
+            Text("Install Vulkan, DXVK, Display, GDI, and Overlay in one click from GitHub Releases so games have graphics translation, native window presentation, and the in-game HUD ready out of the box.")
+                .font(.system(size: 12))
+                .foregroundStyle(BSTheme.textSecondary)
+            HStack(spacing: 6) {
+                ForEach(model.starterPatronSpecs) { spec in
+                    let installed = model.isStarterPatronInstalled(spec.id)
+                    BSStatusBadge(
+                        text: installed ? "✓ \(spec.label.uppercased())" : "○ \(spec.label.uppercased())",
+                        tone: installed ? .ok : .warn
+                    )
+                }
+            }
+            if !model.starterPatronsStatus.isEmpty {
+                Text(model.redactHome(model.starterPatronsStatus))
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(BSTheme.ice)
+            }
+            HStack(spacing: 8) {
+                Button(busy ? "Installing Recommended Patrons…" : "Install Recommended First Patrons") {
+                    model.installRecommendedFirstPatrons()
+                }
+                .buttonStyle(BSButtonStyle(kind: model.starterPatronsInstalled ? .secondary : .primary))
+                .disabled(!model.activeInstallKey.isEmpty || model.starterPatronsInstalled)
+                if model.activeTab != .catalog {
+                    Button("Open 03 Patrons →") { model.activeTab = .catalog }
+                        .buttonStyle(BSButtonStyle(kind: .secondary))
+                }
+            }
+        }
+        .padding(14)
+        .background(BSTheme.bgPanel)
+        .overlay(alignment: .leading) {
+            Rectangle().fill(model.starterPatronsInstalled ? BSTheme.statusOk : BSTheme.sky).frame(width: 3)
+        }
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+    }
+}
