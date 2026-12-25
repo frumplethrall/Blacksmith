@@ -11,15 +11,14 @@ Blacksmith Desktop App (frumplethrall/Blacksmith) — Licensing & Third-Party No
    Redistribution of `blacksmith.bsmith`, competing apps, or commercial use require
    written permission from the author.
 
-3. Wine Patch Series (`resources/wine-patches/*.patch`):
-   Patches modifying upstream Wine source are licensed under the GNU Lesser General
-   Public License v2.1 or later (LGPL-2.1-or-later) to match upstream Wine:
-   https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt
-
-4. Bundled FEX-Emu Components (`resources/fex/`):
+3. Bundled FEX-Emu Components (`resources/fex/`):
    Licensed under the MIT License (see resources/FEX_MIT_LICENSE.txt).
 
-5. On-Demand Upstream Downloads (Never Bundled in Releases):
+4. On-Demand Downloads (Never Bundled in Blacksmith.app or Releases):
+   - Blacksmith Vineyard (`frumplethrall/Blacksmith.vineyard`, LGPL-2.1-or-later)
+     holds the Wine patch series, `wineblacksmith` driver, `darwin_msync`, and
+     Steamworks `lsteamclient` build helpers; fetched on demand only when the user
+     installs Wine.
    - Upstream Wine (LGPL-2.1-or-later) is downloaded unmodified from WineHQ on user setup.
    - Upstream NotProton (GPL-3.0) and Valve Proton `lsteamclient` sources are fetched
      unmodified from official upstream releases upon user-initiated installation.

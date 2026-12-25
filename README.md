@@ -68,6 +68,5 @@ make dist-thin  # Package thin distributable DMG (zero Wine/NotProton bundled)
 
 - **Blacksmith Desktop App Source (`frumplethrall/Blacksmith`):** [MIT License](LICENSE).
 - **Bundled Blacksmith Forge Engine (`blacksmith.bsmith`):** The `blacksmith.bsmith` library bundled inside `Blacksmith.app` is [Blacksmith Forge](https://github.com/frumplethrall/Blacksmith.forge) and remains governed strictly by the [PolyForm Strict License 1.0.0](resources/FORGE_LICENSE.txt) (NOT the MIT License — open to inspect and run for personal and noncommercial use; redistribution or commercial use requires author permission).
-- **Wine Patch Series (`resources/wine-patches/`):** **GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later)** matching upstream Wine (see [NOTICE](NOTICE)).
 - **FEX-Emu:** MIT License (`resources/FEX_MIT_LICENSE.txt`).
-- **Upstream Wine (LGPL-2.1-or-later) & NotProton (GPL-3.0):** Never bundled in Blacksmith releases; fetched unmodified from official upstream releases upon user installation.
+- **On-Demand Wine & Storefront Components (Never Bundled):** [Blacksmith Vineyard](https://github.com/frumplethrall/Blacksmith.vineyard) (LGPL-2.1-or-later — Wine patches, `wineblacksmith` driver, and `lsteamclient` helpers), upstream Wine (LGPL-2.1-or-later), and NotProton (GPL-3.0) are never shipped inside `Blacksmith.app` and are fetched on demand only when the user installs Wine or Steam Play support (see [NOTICE](NOTICE)).
