@@ -342,7 +342,9 @@ internal final class BSAppModel: ObservableObject {
     @Published var wineSetupStatus: String = ""
     @Published var notprotonSetup = BSNotProtonSetupState()
     @Published var hotkeys: [BSHotkeyRow] = []
+    @Published var patronHotkeyGroups: [BSPatronHotkeyGroup] = []
     @Published var recordingHotkeyId: UInt32? = nil
+    @Published var recordingPatronHotkeyId: String? = nil
     @Published var hotkeyError: String = ""
 
     @Published var games: [BSGameRow] = []
@@ -738,6 +740,7 @@ internal final class BSAppModel: ObservableObject {
         } else if selectedPatronStem == nil {
             selectedPatronStem = patrons.first?.stem
         }
+        reloadPatronHotkeys()
     }
 
     func conflictForPatron(_ stem: String) -> BSPatronConflict? {
