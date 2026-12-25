@@ -555,28 +555,6 @@ internal struct BSMasterlistPatronsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("OFFICIAL MASTERLIST — GITHUB RELEASES (frumplethrall)")
-                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(BSTheme.sky)
-                    Text("One-Click SHA-256 Verified Patron Install & Update")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(BSTheme.textPrimary)
-                }
-                Spacer()
-                if !model.updatesCheckedAt.isEmpty {
-                    Text("Checked \(model.updatesCheckedAt)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(BSTheme.textMuted)
-                }
-                Button(model.updatesChecking ? "Checking…" : "↻ Check Updates") {
-                    model.checkUpdatesAsync(silent: false)
-                }
-                .buttonStyle(BSButtonStyle(kind: .secondary))
-                .disabled(model.updatesChecking)
-            }
-
             if model.masterlistPatrons.isEmpty {
                 Text(model.updatesChecking ? "Fetching Blacksmith Masterlist from GitHub…" : "Click 'Check Updates' to browse official Patrons from GitHub Releases.")
                     .font(.system(size: 12))
@@ -675,10 +653,6 @@ internal struct BSMasterlistPatronsSection: View {
             }
             .padding(.top, 6)
         }
-        .padding(14)
-        .background(BSTheme.bgPanel)
-        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
     }
 }
 

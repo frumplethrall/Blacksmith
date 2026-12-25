@@ -1,7 +1,7 @@
 /*
  * BlacksmithApp/src/bs_app_tabs_tools.swift
  * Enterprise SwiftUI views for Tabs 03–07:
- *   03 PATRONS   — Local .patron drag-and-drop import, installed overview, planned masterlist
+ *   03 PATRONS   — Local .patron drag-and-drop import, installed overview, Masterlist popup button
  *   04 RUNTIMES  — Real Runner Shelves scanned from shelf.conf + live Steam/Metal 4 hooks
  *   05 SHELVES   — Real declarative Shelves discovered on disk
  *   06 STORES    — Live Steam connector (config.vdf) + planned storefront Shelves
@@ -11,7 +11,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - TAB 03: PATRONS (LOCAL IMPORT & UPCOMING MASTERLIST)
+// MARK: - TAB 03: PATRONS (LOCAL IMPORT & MASTERLIST POPUP)
 
 internal struct BSPatronsCatalogTab: View {
     @ObservedObject var model: BSAppModel
@@ -31,6 +31,26 @@ internal struct BSPatronsCatalogTab: View {
     var body: some View {
         BSSectionHeader(kicker: "Out-of-Tree .patron Packages", title: "Patrons") {
             HStack(spacing: 8) {
+                Button {
+                    model.openPatronMasterlistModal()
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("Masterlist")
+                        if model.hasPatronMasterlistUpdateAlert {
+                            BSYellowAlertBadge()
+                        }
+                    }
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                .overlay(
+                    RoundedRectangle(cornerRadius: BSTheme.radiusMd)
+                        .stroke(model.hasPatronMasterlistUpdateAlert ? BSTheme.statusWarn : Color.clear, lineWidth: 1)
+                )
+                .help(
+                    model.patronMasterlistUpdateCount > 0
+                        ? "\(model.patronMasterlistUpdateCount) Patron update\(model.patronMasterlistUpdateCount == 1 ? "" : "s") available in the Official Masterlist"
+                        : "Browse & install official Patrons from the Masterlist"
+                )
                 Button("Open Patrons Folder") { model.openPatronsFolder() }
                     .buttonStyle(BSButtonStyle(kind: .secondary))
                 Button("+ Import .patron…") { model.promptImportPatronPanel() }
@@ -101,16 +121,32 @@ internal struct BSPatronsCatalogTab: View {
         }
 
         if filteredInstalled.isEmpty {
-            Text(model.patrons.isEmpty
-                 ? "No Patrons currently installed. Drag any .patron bundle above or click Import .patron…."
-                 : "No installed Patrons match '\(searchText)'.")
-                .font(.system(size: 12.5))
-                .foregroundStyle(BSTheme.textMuted)
-                .frame(maxWidth: .infinity)
-                .padding(20)
-                .background(BSTheme.bgPanel)
-                .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+            VStack(spacing: 10) {
+                Text(model.patrons.isEmpty
+                     ? "No Patrons currently installed. Open the Masterlist, drag any .patron bundle above, or click Import .patron…."
+                     : "No installed Patrons match '\(searchText)'.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(BSTheme.textMuted)
+                    .multilineTextAlignment(.center)
+                if model.patrons.isEmpty {
+                    Button {
+                        model.openPatronMasterlistModal()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("Browse Patron Masterlist…")
+                            if model.hasPatronMasterlistUpdateAlert {
+                                BSYellowAlertBadge()
+                            }
+                        }
+                    }
+                    .buttonStyle(BSButtonStyle(kind: .primary))
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(20)
+            .background(BSTheme.bgPanel)
+            .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
         } else {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(filteredInstalled) { p in
@@ -161,8 +197,6 @@ internal struct BSPatronsCatalogTab: View {
                 }
             }
         }
-
-        BSMasterlistPatronsSection(model: model)
     }
 }
 
