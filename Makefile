@@ -152,6 +152,8 @@ test: audit | $(TBIN)
 	$(TBIN)/test_bs_app_dev "$(BLACKSMITH_SDK)"
 	$(BS_CC) $(CFLAGS_TEST) tests/test_bs_app_updates.c $(APP_C_OBJS) "$(BS_SDK_HOST_LIB)" "-Wl,-rpath,$(BS_SDK_LIBDIR_ABS)" -o $(TBIN)/test_bs_app_updates
 	$(TBIN)/test_bs_app_updates $(CURDIR)
+	$(BS_CC) $(CFLAGS_TEST) tests/test_bs_app_modplay.c $(APP_C_OBJS) "$(BS_SDK_HOST_LIB)" "-Wl,-rpath,$(BS_SDK_LIBDIR_ABS)" -lm -o $(TBIN)/test_bs_app_modplay
+	$(TBIN)/test_bs_app_modplay $(CURDIR)
 
 release: audit
 	@mkdir -p "$(RELEASE_DIR)/BlacksmithApp"
