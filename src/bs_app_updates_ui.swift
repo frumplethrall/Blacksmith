@@ -781,6 +781,71 @@ internal struct BSCoreRuntimeUpdateCard: View {
     }
 }
 
+internal struct BSGuidedAutoSetupCard: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        if !model.gameplayPrereqsMet || model.autoSetup.running || !model.autoSetup.status.isEmpty {
+            let st = model.autoSetup
+            let doneCount = [
+                model.coreEngineReady, model.wineStatus.bridgeSynced, model.steamReady,
+                model.installerState.notprotonSteamHooked, model.installerState.steamDefaultIsBlacksmith,
+                model.starterPatronsInstalled, model.starterShelvesInstalled
+            ].filter { $0 }.count
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text(st.running ? "AUTOMATIC SETUP RUNNING" : (model.gameplayPrereqsMet ? "FIRST-TIME SETUP COMPLETE" : "GUIDED FIRST-TIME SETUP"))
+                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                .foregroundStyle(model.gameplayPrereqsMet ? BSTheme.statusOk : BSTheme.sky)
+                            BSStatusBadge(text: "\(doneCount)/7 READY", tone: model.gameplayPrereqsMet ? .ok : (st.running ? .sky : .warn))
+                        }
+                        Text("Engine → Wine → Steam → NotProton → Compatibility Layer")
+                            .font(.system(size: 14.5, weight: .bold))
+                            .foregroundStyle(BSTheme.textPrimary)
+                    }
+                    Spacer(minLength: 8)
+                    if st.running {
+                        Button("Stop Auto-Setup") { model.stopAutoSetup() }
+                            .buttonStyle(BSButtonStyle(kind: .danger))
+                    } else if !model.gameplayPrereqsMet {
+                        Button("Do the Setup For Me") { model.startAutoSetup() }
+                            .buttonStyle(BSButtonStyle(kind: .primary))
+                    } else {
+                        Button("Dismiss") { model.autoSetup.status = "" }
+                            .buttonStyle(BSButtonStyle(kind: .secondary))
+                    }
+                }
+                Text("Runs every step in order automatically — Engine first, then Wine 11.23 + FEX, Steam, NotProton, Steam Compatibility Layer, Starter Patrons (with DX12), and Starter Shelves — pausing only if macOS or NotProton needs a quick click.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(BSTheme.textSecondary)
+                HStack(spacing: 6) {
+                    BSStatusBadge(text: model.coreEngineReady ? "✓ 1. ENGINE" : "1. ENGINE", tone: model.coreEngineReady ? .ok : (st.currentStep == 1 && st.running ? .sky : .warn))
+                    BSStatusBadge(text: model.wineStatus.bridgeSynced ? "✓ 2. WINE" : "2. WINE", tone: model.wineStatus.bridgeSynced ? .ok : (st.currentStep == 2 && st.running ? .sky : .muted))
+                    BSStatusBadge(text: model.steamReady ? "✓ 3. STEAM" : "3. STEAM", tone: model.steamReady ? .ok : (st.currentStep == 3 && st.running ? .sky : .muted))
+                    BSStatusBadge(text: model.installerState.notprotonSteamHooked ? "✓ 4. NOTPROTON" : "4. NOTPROTON", tone: model.installerState.notprotonSteamHooked ? .ok : (st.currentStep == 4 && st.running ? .sky : .muted))
+                    BSStatusBadge(text: model.installerState.steamDefaultIsBlacksmith ? "✓ 5. COMPAT LAYER" : "5. COMPAT LAYER", tone: model.installerState.steamDefaultIsBlacksmith ? .ok : (st.currentStep == 5 && st.running ? .sky : .muted))
+                }
+                HStack(spacing: 6) {
+                    BSStatusBadge(text: "\(model.starterPatronsInstalled ? "✓" : "6.") PATRONS (\(model.starterPatronsInstalledCount)/\(model.starterPatronSpecs.count))", tone: model.starterPatronsInstalled ? .ok : (st.currentStep == 6 && st.running ? .sky : .muted))
+                    BSStatusBadge(text: "\(model.starterShelvesInstalled ? "✓" : "7.") SHELVES (\(model.starterShelvesInstalledCount)/\(model.starterShelfSpecs.count))", tone: model.starterShelvesInstalled ? .ok : (st.currentStep == 7 && st.running ? .sky : .muted))
+                }
+                if !st.status.isEmpty {
+                    Text(model.redactHome(st.status))
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(st.waitingOnUser ? BSTheme.statusWarn : (model.gameplayPrereqsMet ? BSTheme.statusOk : BSTheme.ice))
+                }
+            }
+            .padding(14)
+            .background(BSTheme.bgRowSelected)
+            .overlay(alignment: .leading) { Rectangle().fill(model.gameplayPrereqsMet ? BSTheme.statusOk : BSTheme.sky).frame(width: 4) }
+            .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.sky.opacity(0.65), lineWidth: 1.2))
+            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        }
+    }
+}
+
 internal struct BSEngineRequiredBanner: View {
     @ObservedObject var model: BSAppModel
 

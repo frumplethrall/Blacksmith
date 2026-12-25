@@ -335,7 +335,10 @@ internal struct BSRuntimesTab: View {
             }
         }
 
-        // Core Forge Runtime Card (App Support Runtime + Auto Wine Bridge Sync)
+        // Guided one-click sequential Auto-Setup (Engine -> Wine -> Steam -> NotProton -> Compat -> Patrons -> Shelves)
+        BSGuidedAutoSetupCard(model: model)
+
+        // Step 1: Core Forge Runtime Card (Required First)
         BSCoreRuntimeUpdateCard(model: model)
 
         // On-Demand Upstream Wine 11.23 + Bundled MIT FEX-Emu 2611.1 Setup Card
