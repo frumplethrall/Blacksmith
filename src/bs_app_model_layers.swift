@@ -1078,6 +1078,7 @@ extension BSAppModel {
             bs_shopkeep_hotkeys_defaults(&tbl)
         }
         applyHotkeyTableToState(tbl)
+        reloadPatronHotkeys()
     }
 
     func hotkeyDisplay(for hotkeyId: UInt32) -> String {
@@ -1124,20 +1125,64 @@ extension BSAppModel {
         }
     }
 
-    private func saveHotkeyTable(_ tbl: bs_window_hotkey_table_t, toast: String) {
-        var copy = tbl
-        let rc = hotkeysConfPath.withCString { bs_shopkeep_hotkeys_save_file($0, &copy) }
+    private func writeCStringField(_ base: UnsafeMutableRawPointer, offset: Int, maxLen: Int, _ str: String) {
+        let bytes = Array(str.utf8.prefix(max(0, maxLen - 1)))
+        if !bytes.isEmpty {
+            bytes.withUnsafeBytes { raw in
+                if let src = raw.baseAddress {
+                    _ = bs_mem_copy(nil, base.advanced(by: offset), UInt64(maxLen), src, UInt64(bytes.count))
+                }
+            }
+        }
+        base.storeBytes(of: UInt8(0), toByteOffset: offset + bytes.count, as: UInt8.self)
+    }
+
+    private func fillPatronHotkeyTable(_ outPtr: UnsafeMutablePointer<bs_window_patron_hotkey_table_t>,
+                                       from groups: [BSPatronHotkeyGroup]) {
+        bs_shopkeep_hotkeys_patron_table_init(outPtr)
+        guard let entriesOff = MemoryLayout<bs_window_patron_hotkey_table_t>.offset(of: \.entries) else { return }
+        let stride = MemoryLayout<bs_patron_hotkey_entry_t>.stride
+        let stemOff = MemoryLayout<bs_patron_hotkey_entry_t>.offset(of: \.patron_stem) ?? 0
+        let actOff = MemoryLayout<bs_patron_hotkey_entry_t>.offset(of: \.action_id) ?? 0
+        let bindOff = MemoryLayout<bs_patron_hotkey_entry_t>.offset(of: \.bind) ?? 0
+        let baseRaw = UnsafeMutableRawPointer(outPtr).advanced(by: entriesOff)
+        var count: UInt32 = 0
+        for g in groups {
+            for r in g.rows {
+                if count >= UInt32(BS_PATRON_HOTKEY_TABLE_MAX) { break }
+                let ep = baseRaw.advanced(by: Int(count) * stride)
+                writeCStringField(ep, offset: stemOff, maxLen: Int(BS_PATRON_HOTKEY_STEM_MAX), r.patronStem.lowercased())
+                writeCStringField(ep, offset: actOff, maxLen: Int(BS_PATRON_HOTKEY_ACTION_MAX), r.actionId.lowercased())
+                ep.storeBytes(of: bs_window_hotkey_bind_t(keycode: r.keycode, modifiers: r.modifiers),
+                              toByteOffset: bindOff, as: bs_window_hotkey_bind_t.self)
+                count += 1
+            }
+        }
+        outPtr.pointee.count = count
+    }
+
+    private func saveAllHotkeys(core: bs_window_hotkey_table_t, groups: [BSPatronHotkeyGroup], toast: String) {
+        var copy = core
+        guard let patPtr = appAllocZeroed(bs_window_patron_hotkey_table_t.self) else { return }
+        defer { bs_mem_host_free(nil, patPtr) }
+        fillPatronHotkeyTable(patPtr, from: groups)
+        let rc = hotkeysConfPath.withCString { bs_shopkeep_hotkeys_save_all_file($0, &copy, patPtr) }
         if rc == BS_HOTKEYS_OK {
             hotkeyError = ""
             applyHotkeyTableToState(copy)
+            patronHotkeyGroups = groups
             showToast(toast, canUndo: false)
         } else if rc == BS_HOTKEYS_ERR_CONFLICT {
-            hotkeyError = "Conflict: that shortcut is already assigned to another Blacksmith action."
+            hotkeyError = "Conflict: that shortcut is already assigned to another HUD or Patron action."
             showToast("Shortcut conflict — pick a unique key combo", canUndo: false)
         } else {
             hotkeyError = "Failed to save \(displayPath(hotkeysConfPath)) (code \(rc))."
             showToast("Failed to save hotkeys.conf", canUndo: false)
         }
+    }
+
+    private func saveHotkeyTable(_ tbl: bs_window_hotkey_table_t, toast: String) {
+        saveAllHotkeys(core: tbl, groups: patronHotkeyGroups, toast: toast)
     }
 
     func commitHotkeyBinding(hotkeyId: UInt32, keycode: UInt16, modifiers: UInt16) {
@@ -1175,7 +1220,22 @@ extension BSAppModel {
         cancelHotkeyRecording()
         var tbl = bs_window_hotkey_table_t()
         bs_shopkeep_hotkeys_defaults(&tbl)
-        saveHotkeyTable(tbl, toast: "Reset Nibbler & Profiler HUD hotkeys to defaults")
+        let resetGroups = patronHotkeyGroups.map { g in
+            BSPatronHotkeyGroup(
+                patronStem: g.patronStem, patronTitle: g.patronTitle, patronVersion: g.patronVersion,
+                enabled: g.enabled,
+                rows: g.rows.map { r in
+                    let defB = bs_window_hotkey_bind_t(keycode: r.defaultKeycode, modifiers: r.defaultModifiers)
+                    return BSPatronHotkeyRow(
+                        patronStem: r.patronStem, actionId: r.actionId, label: r.label,
+                        display: formatHotkeyDisplay(defB),
+                        keycode: defB.keycode, modifiers: defB.modifiers,
+                        defaultKeycode: r.defaultKeycode, defaultModifiers: r.defaultModifiers
+                    )
+                }
+            )
+        }
+        saveAllHotkeys(core: tbl, groups: resetGroups, toast: "Reset HUD & Patron hotkeys to defaults")
     }
 
     // MARK: - Finder Double-Click (.patron / .nibble)
