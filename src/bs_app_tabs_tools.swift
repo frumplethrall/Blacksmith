@@ -223,6 +223,12 @@ internal struct BSRuntimesTab: View {
                     tone: model.wineStatus.clangReady ? .ok : .warn
                 )
                 BSStatusBadge(
+                    text: model.wineStatus.wineDepsReady
+                        ? (model.wineStatus.mediaLibsReady ? "✓ WINE DEPS READY" : "✓ CORE WINE DEPS")
+                        : (model.wineStatus.brewReady ? "! INSTALL WINE DEPS" : "! INSTALL HOMEBREW"),
+                    tone: model.wineStatus.wineDepsReady ? .ok : .warn
+                )
+                BSStatusBadge(
                     text: model.wineStatus.llvmMingwReady ? "✓ LLVM-MINGW READY" : "AUTO-FETCHES LLVM-MINGW",
                     tone: model.wineStatus.llvmMingwReady ? .ok : .sky
                 )
@@ -238,6 +244,16 @@ internal struct BSRuntimesTab: View {
                 Text("Step 1: Click 'Install Xcode CLT' below to open Apple's installer, then click Rescan (or drop an existing BlacksmithWINE.app below).")
                     .font(.system(size: 11.5, design: .monospaced))
                     .foregroundStyle(BSTheme.statusWarn)
+            } else if !model.wineStatus.wineDepsReady && !model.wineStatus.wineInstalled {
+                if !model.wineStatus.brewReady {
+                    Text("Missing Wine dependencies (\(model.wineStatus.missingWineDeps)). Click 'Install Homebrew…' to open Terminal, then click Rescan and 'Install Wine Dependencies'.")
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(BSTheme.statusWarn)
+                } else {
+                    Text("Missing Wine dependencies (\(model.wineStatus.missingWineDeps)). Click 'Install Wine Dependencies' or click 'Download & Install Wine 11.23 + FEX' directly (auto-installs via Homebrew).")
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(BSTheme.statusWarn)
+                }
             } else if model.wineStatus.wineInstalled && !model.wineStatus.lsteamclientReady {
                 Text("Installed BlacksmithWINE.app is missing guest_window-patched lsteamclient.so (32-bit Steam games will crash in steamclient_init). Click 'Rebuild Upstream Wine 11.23 + FEX' below to build and install it.")
                     .font(.system(size: 11.5, design: .monospaced))
@@ -263,6 +279,22 @@ internal struct BSRuntimesTab: View {
                     .disabled(model.wineSetupBusy)
                 }
 
+                if !model.wineStatus.wineDepsReady || !model.wineStatus.mediaLibsReady {
+                    if !model.wineStatus.brewReady {
+                        Button("Install Homebrew…") {
+                            model.installHomebrewInTerminal()
+                        }
+                        .buttonStyle(BSButtonStyle(kind: model.wineStatus.clangReady ? .primary : .secondary))
+                        .disabled(model.wineSetupBusy)
+                    } else {
+                        Button(model.wineStatus.wineDepsReady ? "Install Wine Media Codecs" : "Install Wine Dependencies") {
+                            model.startWineDepsInstall()
+                        }
+                        .buttonStyle(BSButtonStyle(kind: (model.wineStatus.clangReady && !model.wineStatus.wineDepsReady) ? .primary : .secondary))
+                        .disabled(model.wineSetupBusy || !model.wineStatus.patchesStagedInApp)
+                    }
+                }
+
                 if !model.wineStatus.llvmMingwReady {
                     Button("Install LLVM-MinGW") {
                         model.startLlvmMingwInstall()
@@ -280,8 +312,8 @@ internal struct BSRuntimesTab: View {
                            : "Download & Install Wine 11.23 + FEX") {
                         model.startUpstreamWineSetup()
                     }
-                    .buttonStyle(BSButtonStyle(kind: model.wineStatus.clangReady ? .primary : .secondary))
-                    .disabled(!(model.wineStatus.patchesStagedInApp && model.wineStatus.fexStagedInApp && model.wineStatus.clangReady))
+                    .buttonStyle(BSButtonStyle(kind: (model.wineStatus.clangReady && (model.wineStatus.wineDepsReady || model.wineStatus.brewReady)) ? .primary : .secondary))
+                    .disabled(!(model.wineStatus.patchesStagedInApp && model.wineStatus.fexStagedInApp && model.wineStatus.clangReady && (model.wineStatus.wineDepsReady || model.wineStatus.brewReady)))
                 }
 
                 Button("Import BlacksmithWINE.app…") {
