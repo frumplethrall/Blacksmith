@@ -2,7 +2,7 @@
  * BlacksmithApp/src/bs_app_tabs_tools.swift
  * Enterprise SwiftUI views for Tabs 03–07:
  *   03 PATRONS   — Local .patron drag-and-drop import, installed overview, Masterlist popup button
- *   04 RUNTIMES  — Real Runner Shelves scanned from shelf.conf + live Steam/Metal 4 hooks
+ *   04 RUNTIMES  — Real Runner Shelves scanned from shelf.conf + Wine 11.23 & NotProton setup
  *   05 SHELVES   — Real declarative Shelves & Casts discovered on disk, Masterlist popup button
  *   06 STORES    — Live Steam connector (config.vdf) + planned storefront Shelves
  *   07 LOGS/CACHE — Real .nibble archive reader (via blacksmith.bsmith) & per-game cache purge
@@ -568,65 +568,6 @@ internal struct BSRuntimesTab: View {
         }
         .padding(14)
         .background(BSTheme.bgPanel)
-        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
-
-        // Live Runtime Capabilities & System Hooks
-        VStack(alignment: .leading, spacing: 10) {
-            Text("LIVE SYSTEM HOOKS & METAL 4 CAPABILITIES")
-                .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(BSTheme.textMuted)
-
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                hookCard(
-                    title: "Blacksmith Steam Compat Hook",
-                    desc: "Registers bs_shopkeep_runner directly in Steam compatibilitytools.d with strict App Data Root isolation.",
-                    badge: model.installerState.steamDefaultIsBlacksmith ? "ACTIVE" : "INACTIVE",
-                    tone: model.installerState.steamDefaultIsBlacksmith ? .ok : .muted
-                )
-                hookCard(
-                    title: "Sealed Blacksmith Core Payload",
-                    desc: "Signed blacksmith.bsmith, Shopkeep runner, Wine bridge drivers, MIT FEX 2611.1, and Wine 11.23 patch series (0 bundled LGPL binaries).",
-                    badge: model.installerState.bundledRuntimeReady ? "STAGED" : "SDK-ONLY",
-                    tone: model.installerState.bundledRuntimeReady ? .ok : .warn
-                )
-                hookCard(
-                    title: "Metal 4 Hardware Capabilities",
-                    desc: "RT=\(model.sysInfo.rtReady ? "ON" : "OFF") · Mesh=\(model.sysInfo.meshReady ? "ON" : "OFF") · MetalFX=\(model.sysInfo.metalfxReady ? "ON" : "OFF") · Tensor=\(model.sysInfo.tensorReady ? "ON" : "OFF")",
-                    badge: model.sysInfo.metal4Ready ? "APPLE\(model.sysInfo.gpuFamily)" : "PROBING",
-                    tone: model.sysInfo.metal4Ready ? .ok : .sky
-                )
-                hookCard(
-                    title: "Hardware Temper Profile",
-                    desc: model.sysInfo.temperId.isEmpty
-                        ? "Probing live Apple Silicon Temper profile via forge.temper.v1…"
-                        : "\(model.sysInfo.temperId) · \(model.sysInfo.chipName) · \(model.sysInfo.maxTexDim2D)px · \(model.sysInfo.maxTileKiB) KiB SRAM (configure overrides in 09 Developer).",
-                    badge: model.sysInfo.temperIsOverridden ? "OVERRIDE" : (model.sysInfo.temperId.isEmpty ? "PROBING" : "ACTIVE"),
-                    tone: model.sysInfo.temperIsOverridden ? .warn : .ok
-                )
-            }
-        }
-        .padding(14)
-        .background(BSTheme.bgPanel)
-        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
-    }
-
-    private func hookCard(title: String, desc: String, badge: String, tone: BSBadgeTone) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(BSTheme.textPrimary)
-                Text(desc)
-                    .font(.system(size: 12))
-                    .foregroundStyle(BSTheme.textSecondary)
-            }
-            Spacer()
-            BSStatusBadge(text: badge, tone: tone)
-        }
-        .padding(12)
-        .background(BSTheme.bgCanvas)
         .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
     }
