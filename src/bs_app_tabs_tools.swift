@@ -29,7 +29,7 @@ internal struct BSPatronsCatalogTab: View {
     }
 
     var body: some View {
-        BSSectionHeader(kicker: "Out-of-Tree .patron Packages", title: "Patrons") {
+        BSSectionHeader(kicker: model.techDetails ? "Out-of-Tree .patron Packages" : "Graphics, Windowing & Overlay Plugins", title: "Patrons") {
             HStack(spacing: 8) {
                 BSMasterlistButton(
                     title: "Masterlist",
@@ -127,7 +127,9 @@ internal struct BSPatronsCatalogTab: View {
 
         if model.patrons.isEmpty {
             VStack(spacing: 10) {
-                Text("No Patrons currently installed. Drag a .patron bundle above, click Import .patron…, or browse the Official Masterlist.")
+                Text(model.techDetails
+                     ? "No Patrons currently installed. Drag a .patron bundle above, click Import .patron…, or browse the Official Masterlist."
+                     : "No plugins installed yet. Grab the starter pack above, browse the Masterlist, or drop a .patron file here.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(BSTheme.textMuted)
                     .multilineTextAlignment(.center)
@@ -151,12 +153,14 @@ internal struct BSPatronsCatalogTab: View {
             Text("Drop a .patron Bundle Here to Install")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(dropTargeted ? BSTheme.iceBright : BSTheme.textPrimary)
-            Text("Patrons are verified statically via Contents/Resources/manifest.conf (zero dlopen) and copied into \(model.displayPath(model.patronsDir)).")
+            Text(model.techDetails
+                 ? "Patrons are verified statically via Contents/Resources/manifest.conf (zero dlopen) and copied into \(model.displayPath(model.patronsDir))."
+                 : "Drag any .patron plugin here to safety-check and add it to Blacksmith automatically.")
                 .font(.system(size: 12))
                 .foregroundStyle(BSTheme.textSecondary)
                 .multilineTextAlignment(.center)
             HStack(spacing: 8) {
-                BSMonoPill(text: "Verified against Forge C23 ABI v1")
+                BSMonoPill(text: model.techDetails ? "Verified against Forge C23 ABI v1" : "Verified before install")
                 BSStatusBadge(
                     text: model.installerState.overlayPatronInstalled ? "OVERLAY PATRON READY" : "OVERLAY PATRON RECOMMENDED",
                     tone: model.installerState.overlayPatronInstalled ? .ok : .warn
@@ -198,7 +202,7 @@ internal struct BSRuntimesTab: View {
     }
 
     var body: some View {
-        BSSectionHeader(kicker: "Execution Layer & On-Demand Wine Setup", title: "Runtimes & Hooks") {
+        BSSectionHeader(kicker: model.techDetails ? "Execution Layer & On-Demand Wine Setup" : "Windows Translation & Game Launchers", title: model.techDetails ? "Runtimes & Hooks" : "Runtimes") {
             HStack(spacing: 8) {
                 Button("Open Runners Folder") { model.openRunnersFolder() }
                     .buttonStyle(BSButtonStyle(kind: .secondary))
@@ -219,7 +223,7 @@ internal struct BSRuntimesTab: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
-                        Text("Upstream Wine 11.23 + MIT FEX-Emu 2611.1")
+                        Text(model.techDetails ? "Upstream Wine 11.23 + MIT FEX-Emu 2611.1" : "Windows Runner (Wine 11.23 + FEX)")
                             .font(.system(size: 14.5, weight: .bold))
                             .foregroundStyle(BSTheme.textPrimary)
                         BSStatusBadge(
@@ -228,7 +232,9 @@ internal struct BSRuntimesTab: View {
                             tone: model.wineStatus.bridgeSynced ? .ok : .warn
                         )
                     }
-                    Text("Blacksmith.app bundles zero LGPL Wine binaries or patches. Setup downloads upstream Wine 11.23 and Blacksmith.vineyard on demand, applies the Wine patches locally, builds guest_window-aware lsteamclient.so for 32-bit Steamworks, packages BlacksmithWINE.app with MIT FEX-Emu 2611.1, and registers shelf_wine1123 inside Application Support/Blacksmith.")
+                    Text(model.techDetails
+                         ? "Blacksmith.app bundles zero LGPL Wine binaries or patches. Setup downloads upstream Wine 11.23 and Blacksmith.vineyard on demand, applies the Wine patches locally, builds guest_window-aware lsteamclient.so for 32-bit Steamworks, packages BlacksmithWINE.app with MIT FEX-Emu 2611.1, and registers shelf_wine1123 inside Application Support/Blacksmith."
+                         : "Runs Windows games on your Mac by translating Windows system calls and x86 code to Apple Silicon. Setup downloads and builds Wine and Blacksmith's patches fresh on your Mac so nothing extra is pre-bundled.")
                         .font(.system(size: 12))
                         .foregroundStyle(BSTheme.textSecondary)
                 }
@@ -362,8 +368,8 @@ internal struct BSRuntimesTab: View {
                 Text("Drop an Existing BlacksmithWINE.app Here to Import & Sync Bridge")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(wineDropTargeted ? BSTheme.iceBright : BSTheme.textSecondary)
-                Text("Target: \(model.displayPath(model.runnersDir))/BlacksmithWINE.app")
-                    .font(.system(size: 11, design: .monospaced))
+                Text(model.techDetails ? "Target: \(model.displayPath(model.runnersDir))/BlacksmithWINE.app" : "Already built BlacksmithWINE.app? Drop it here to link it right away.")
+                    .font(.system(size: 11, design: model.techDetails ? .monospaced : .default))
                     .foregroundStyle(BSTheme.textMuted)
             }
             .frame(maxWidth: .infinity)
@@ -437,7 +443,7 @@ internal struct BSRuntimesTab: View {
                         Text("STEAM & NOTPROTON PREREQUISITES")
                             .font(.system(size: 10.5, design: .monospaced))
                             .foregroundStyle(BSTheme.sky)
-                        Text("Steam Play Compatibility Unlock & Blacksmith Intercept")
+                        Text(model.techDetails ? "Steam Play Compatibility Unlock & Blacksmith Intercept" : "Unlock Windows Games in macOS Steam")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(BSTheme.textPrimary)
                     }
@@ -445,7 +451,9 @@ internal struct BSRuntimesTab: View {
                     Button("Open 06 Stores →") { model.activeTab = .stores }
                         .buttonStyle(BSButtonStyle(kind: .secondary))
                 }
-                Text("macOS Steam requires NotProton to unlock Steam Play Compatibility Mode. Pull official NotProton below, enable it in NotProton.app, then set Blacksmith as Steam's default Compatibility Tool so Blacksmith intercepts NotProton's launch calls directly.")
+                Text(model.techDetails
+                     ? "macOS Steam requires NotProton to unlock Steam Play Compatibility Mode. Pull official NotProton below, enable it in NotProton.app, then set Blacksmith as Steam's default Compatibility Tool so Blacksmith intercepts NotProton's launch calls directly."
+                     : "Steam on macOS normally hides Windows-only games. NotProton unlocks them, and setting Blacksmith as Steam's default tool sends those launches straight through Blacksmith.")
                     .font(.system(size: 12))
                     .foregroundStyle(BSTheme.textSecondary)
 
@@ -516,12 +524,14 @@ internal struct BSRuntimesTab: View {
 
         // Discovered Runner Shelves (strictly from App Data Root)
         VStack(alignment: .leading, spacing: 10) {
-            Text("INSTALLED WINE / RUNNER SHELVES (\(model.displayPath(model.shelvesDir)))")
+            Text(model.techDetails ? "INSTALLED WINE / RUNNER SHELVES (\(model.displayPath(model.shelvesDir)))" : "ACTIVE WINDOWS RUNNERS")
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(BSTheme.textMuted)
 
             if runnerShelves.isEmpty {
-                Text("No runner Shelves installed yet (empty by default). Click 'Download & Install Wine 11.23 + FEX' or import BlacksmithWINE.app above to register shelf_wine1123.")
+                Text(model.techDetails
+                     ? "No runner Shelves installed yet (empty by default). Click 'Download & Install Wine 11.23 + FEX' or import BlacksmithWINE.app above to register shelf_wine1123."
+                     : "No Windows runners set up yet. Click 'Download & Install Wine 11.23 + FEX' above to build your first runner.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(BSTheme.textSecondary)
                     .padding(12)
