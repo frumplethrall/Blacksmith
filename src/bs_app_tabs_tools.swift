@@ -665,25 +665,7 @@ internal struct BSShelvesTab: View {
             }
         }
 
-        if model.shelves.isEmpty {
-            VStack(spacing: 10) {
-                Text("No Shelves installed yet in \(model.displayPath(model.shelvesDir)). Open the Masterlist, drag a Shelf folder below, click + Import Shelf…, or install Wine 11.23 + FEX in 04 Runtimes.")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(BSTheme.textSecondary)
-                    .multilineTextAlignment(.center)
-                BSMasterlistButton(
-                    title: "Browse Shelves & Casts Masterlist…",
-                    hasAlert: model.hasShelvesMasterlistUpdateAlert,
-                    helpText: "Open the Official Shelves & Casts Masterlist",
-                    kind: .primary
-                ) { model.openShelvesMasterlistModal() }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(20)
-            .background(BSTheme.bgPanel)
-            .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
-        } else {
+        if !model.shelves.isEmpty {
             VStack(spacing: 8) {
                 ForEach(model.shelves) { s in
                     HStack(spacing: 12) {
@@ -854,6 +836,26 @@ internal struct BSShelvesTab: View {
                 }
             }
             return true
+        }
+
+        if model.shelves.isEmpty {
+            VStack(spacing: 10) {
+                Text("No Shelves installed yet in \(model.displayPath(model.shelvesDir)). Drag a Shelf folder above, click + Import Shelf…, browse the Official Masterlist, or install Wine 11.23 + FEX in 04 Runtimes.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(BSTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+                BSMasterlistButton(
+                    title: "Browse Shelves & Casts Masterlist…",
+                    hasAlert: model.hasShelvesMasterlistUpdateAlert,
+                    helpText: "Open the Official Shelves & Casts Masterlist",
+                    kind: .primary
+                ) { model.openShelvesMasterlistModal() }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(20)
+            .background(BSTheme.bgPanel)
+            .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
         }
     }
 }
