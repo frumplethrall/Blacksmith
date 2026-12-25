@@ -208,10 +208,38 @@ static void mod_step_tick(bs_app_modplay_t *p) {
 
 void bs_app_modplay_render_stereo_f32(bs_app_modplay_t *p, float *out_l, float *out_r, uint32_t frames) {
     if (!p || !out_l || !out_r || frames == 0u) return;
-    (void)k_mod_ft_mul; (void)k_mod_sine;
+    float master = (float)atomic_load_explicit(&p->vol_milli, memory_order_relaxed) * 0.001f;
+    float gain = master / (p->channels <= 4u ? 2.0f : 3.0f);
     for (uint32_t f = 0u; f < frames; f++) {
         if (p->tick_rem == 0u) { mod_step_tick(p); p->tick_rem = (p->sample_rate * 5u) / (2u * (p->bpm >= 32u ? p->bpm : 125u)); }
         if (p->tick_rem > 0u) p->tick_rem--;
-        out_l[f] = 0.0f; out_r[f] = 0.0f;
+        float ml = 0.0f, mr = 0.0f;
+        for (uint32_t i = 0u; i < p->channels; i++) {
+            bs_mod_chan_t *c = &p->ch[i];
+            if (c->period == 0u || c->sample == 0u || c->sample > BS_MOD_SAMPLES) continue;
+            const bs_mod_sample_t *s = &p->samples[c->sample];
+            if (!s->pcm || s->len == 0u) continue;
+            uint32_t idx = (uint32_t)c->pos;
+            if (idx >= s->len) { c->period = 0u; continue; }
+            uint32_t nxt = idx + 1u;
+            if (s->loop_len > 0u && nxt >= s->loop_start + s->loop_len) nxt = s->loop_start;
+            float frac = (float)(c->pos - (double)idx);
+            float s0 = (float)s->pcm[idx] * (1.0f / 128.0f), s1 = (nxt < s->len) ? (float)s->pcm[nxt] * (1.0f / 128.0f) : 0.0f;
+            float val = (s0 + (s1 - s0) * frac) * ((float)c->volume * (1.0f / 64.0f));
+            bool left_ch = ((i & 3u) == 0u || (i & 3u) == 3u);
+            ml += val * (left_ch ? 0.72f : 0.28f); mr += val * (left_ch ? 0.28f : 0.72f);
+            double per = (double)c->period * k_mod_ft_mul[s->finetune & 0x0Fu];
+            if (c->effect == 4u || c->effect == 6u) {
+                double d = ((double)k_mod_sine[c->vib_pos & 31u] * (double)(c->vib_param & 0x0Fu)) / 128.0;
+                per += (c->vib_pos < 32u) ? d : -d;
+            }
+            if (per < 14.0) per = 14.0;
+            c->pos += (BS_MOD_PAL_CLOCK / per) / (double)p->sample_rate;
+            if (s->loop_len > 0u) { while (c->pos >= (double)(s->loop_start + s->loop_len)) c->pos -= (double)s->loop_len; }
+            else if (c->pos >= (double)s->len) { c->period = 0u; }
+        }
+        ml *= gain; mr *= gain;
+        out_l[f] = ml < -1.0f ? -1.0f : (ml > 1.0f ? 1.0f : ml);
+        out_r[f] = mr < -1.0f ? -1.0f : (mr > 1.0f ? 1.0f : mr);
     }
 }
