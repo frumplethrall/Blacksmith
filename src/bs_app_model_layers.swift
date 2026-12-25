@@ -421,7 +421,7 @@ extension BSAppModel {
         if wineSetupBusy || terminating { return }
         reloadWineStatus()
         guard wineStatus.patchesStagedInApp && wineStatus.fexStagedInApp else {
-            let msg = "Blacksmith.app is missing wine-setup patches or MIT FEX binaries."
+            let msg = "Blacksmith.app is missing wine-setup script or MIT FEX binaries."
             wineSetupStatus = msg
             showToast(msg, canUndo: false)
             return

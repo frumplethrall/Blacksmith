@@ -207,7 +207,7 @@ internal struct BSRuntimesTab: View {
                             tone: model.wineStatus.bridgeSynced ? .ok : .warn
                         )
                     }
-                    Text("Blacksmith.app bundles zero LGPL Wine binaries. Setup downloads upstream Wine 11.23 from dl.winehq.org, applies Blacksmith's 63 patches locally, builds guest_window-aware lsteamclient.so for 32-bit Steamworks, packages BlacksmithWINE.app with bundled MIT FEX-Emu 2611.1, and registers shelf_wine1123 inside Application Support/Blacksmith.")
+                    Text("Blacksmith.app bundles zero LGPL Wine binaries or patches. Setup downloads upstream Wine 11.23 and Blacksmith.vineyard on demand, applies the Wine patches locally, builds guest_window-aware lsteamclient.so for 32-bit Steamworks, packages BlacksmithWINE.app with MIT FEX-Emu 2611.1, and registers shelf_wine1123 inside Application Support/Blacksmith.")
                         .font(.system(size: 12))
                         .foregroundStyle(BSTheme.textSecondary)
                 }

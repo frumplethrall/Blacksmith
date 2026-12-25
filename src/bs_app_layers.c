@@ -424,19 +424,14 @@ int bs_app_layers_probe_wine(const char *app_data_dir, const char *self_app_path
         out->lsteamclient_ready = (out->wine_installed && bs_os_path_exists(lsc)) ? 1 : 0;
     }
     if (self_app_path && self_app_path[0]) {
-        char f1[768], f2[768], ps[768], lb[768];
+        char f1[768], f2[768];
         (void)snprintf(out->setup_script_path, sizeof(out->setup_script_path),
                        "%s/Contents/Resources/wine-setup/bs_setup_wine.py", self_app_path);
-        (void)snprintf(ps, sizeof(ps),
-                       "%s/Contents/Resources/wine-setup/patches/wine-series.txt", self_app_path);
-        (void)snprintf(lb, sizeof(lb),
-                       "%s/Contents/Resources/wine-setup/bs_build_lsteamclient.py", self_app_path);
         (void)snprintf(f1, sizeof(f1),
                        "%s/Contents/Resources/wine-setup/fex/libwow64fex.dll", self_app_path);
         (void)snprintf(f2, sizeof(f2),
                        "%s/Contents/Resources/wine-setup/fex/libarm64ecfex.dll", self_app_path);
-        out->patches_staged_in_app = (bs_os_path_exists(out->setup_script_path) &&
-                                      bs_os_path_exists(ps) && bs_os_path_exists(lb)) ? 1 : 0;
+        out->patches_staged_in_app = bs_os_path_exists(out->setup_script_path) ? 1 : 0;
         out->fex_staged_in_app     = (bs_os_path_exists(f1) && bs_os_path_exists(f2)) ? 1 : 0;
     }
     out->clang_ready      = ly_has_xcode_clt();
@@ -525,12 +520,15 @@ int bs_app_layers_apply_wine_bridge(const char *app_data_dir, const char *self_a
     const char *dst_dirs[5] = { ux, ux, ux, a64, i386 };
     for (size_t i = 0u; i < 5u; i++) {
         char s[768], d[768];
-        if (snprintf(s, sizeof(s), "%s/%s", rt, kMap[i][0]) < (int)sizeof(s) &&
-            snprintf(d, sizeof(d), "%s/%s", dst_dirs[i], kMap[i][1]) < (int)sizeof(d)) {
-            if (ly_copy_if_exists(s, d) != 0) {
-                ly_err(err_buf, err_cap, "Failed to copy Blacksmith Wine bridge binary");
-                return BS_APP_ERR_STAGE_FAILED;
-            }
+        if (snprintf(d, sizeof(d), "%s/%s", dst_dirs[i], kMap[i][1]) >= (int)sizeof(d)) continue;
+        int has_rt = (snprintf(s, sizeof(s), "%s/%s", rt, kMap[i][0]) < (int)sizeof(s) && bs_os_path_exists(s));
+        if (!has_rt && i >= 2u) {
+            has_rt = (snprintf(s, sizeof(s), "%s/%s", cfg.dirs[BS_CONFIG_DIR_WINE], kMap[i][0]) < (int)sizeof(s) &&
+                      bs_os_path_exists(s));
+        }
+        if (has_rt && bs_os_copy_file(s, d) != 0) {
+            ly_err(err_buf, err_cap, "Failed to copy Blacksmith Wine bridge binary");
+            return BS_APP_ERR_STAGE_FAILED;
         }
     }
     char pe64[700], pe32[700];
