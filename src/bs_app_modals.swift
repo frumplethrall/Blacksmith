@@ -94,7 +94,7 @@ internal struct BSModalOverlayHost: View {
             case .testBuild:
                 BSTestBuildModal(model: model)
             case .about:
-                BSAboutModal(model: model)
+                BSAboutModal(model: model, player: model.aboutMod)
             case .compatSnippet:
                 BSCompatSnippetModal(model: model)
             case .scaffold:
@@ -236,8 +236,18 @@ private struct BSPreflightModal: View {
 
 private struct BSAboutModal: View {
     @ObservedObject var model: BSAppModel
+    @ObservedObject var player: BSAboutModPlayer
+    @State private var showVolumePopover: Bool = false
+
+    private var volumeIcon: String {
+        if player.volume <= 0.001 { return "speaker.slash.fill" }
+        if player.volume < 0.34 { return "speaker.wave.1.fill" }
+        if player.volume < 0.67 { return "speaker.wave.2.fill" }
+        return "speaker.wave.3.fill"
+    }
 
     var body: some View {
+        let pct = Int((player.volume * 100.0).rounded())
         VStack(spacing: 0) {
             modalHeader(title: "About Blacksmith") { model.activeModal = .none }
             VStack(alignment: .leading, spacing: 12) {
@@ -265,9 +275,44 @@ private struct BSAboutModal: View {
                 .padding(10)
                 .background(BSTheme.bgMonoPill)
                 .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderPill, lineWidth: 1))
+                Text("♪ \"Shipyard\" by Dan Nicholson (Star Control II / The Ur-Quan Masters) · CC BY-NC-SA 2.5")
+                    .font(.system(size: 11))
+                    .foregroundStyle(BSTheme.textMuted)
             }
             .padding(16)
-            HStack {
+            HStack(spacing: 8) {
+                Button { player.togglePlay() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 10.5, weight: .bold))
+                        Text(player.isPlaying ? "Pause" : "Play")
+                    }
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                .help(player.isPlaying ? "Pause Shipyard.mod" : "Play Shipyard.mod")
+
+                Button { showVolumePopover.toggle() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: volumeIcon).font(.system(size: 11, weight: .semibold))
+                        Text("\(pct)%").font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                    }
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                .help("Adjust Shipyard.mod volume")
+                .popover(isPresented: $showVolumePopover, arrowEdge: .top) {
+                    HStack(spacing: 10) {
+                        Button { player.setVolume(player.volume > 0.001 ? 0.0 : 0.25) } label: {
+                            Image(systemName: volumeIcon).font(.system(size: 12, weight: .semibold)).foregroundStyle(BSTheme.ice)
+                        }
+                        .buttonStyle(.plain)
+                        Slider(value: Binding(get: { Double(player.volume) }, set: { player.setVolume(Float($0)) }), in: 0.0...1.0)
+                            .frame(width: 120)
+                        Text("\(pct)%").font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(BSTheme.textPrimary).frame(width: 36, alignment: .trailing)
+                    }
+                    .padding(12)
+                    .background(BSTheme.bgPanel)
+                }
+
                 Spacer()
                 Button("OK") { model.activeModal = .none }
                     .buttonStyle(BSButtonStyle(kind: .primary))
@@ -277,7 +322,7 @@ private struct BSAboutModal: View {
             .background(BSTheme.bgCommand)
             .overlay(alignment: .top) { Rectangle().fill(BSTheme.borderDefault).frame(height: 1) }
         }
-        .frame(maxWidth: 460)
+        .frame(maxWidth: 480)
         .background(BSTheme.bgPanel)
         .overlay(alignment: .top) { Rectangle().fill(BSTheme.sky).frame(height: 2) }
         .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderPill, lineWidth: 1))
