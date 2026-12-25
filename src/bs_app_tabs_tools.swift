@@ -591,7 +591,7 @@ internal struct BSShelvesTab: View {
     @State private var castDropTargeted: Bool = false
 
     var body: some View {
-        BSSectionHeader(kicker: "Declarative App Data Layers", title: "Shelves (\(model.shelves.count)) & Casts (\(model.casts.count))") {
+        BSSectionHeader(kicker: model.techDetails ? "Declarative App Data Layers" : "Helper Runtimes & Visual Passes", title: "Shelves (\(model.shelves.count)) & Casts (\(model.casts.count))") {
             HStack(spacing: 8) {
                 BSMasterlistButton(
                     title: "Masterlist",
@@ -663,7 +663,7 @@ internal struct BSShelvesTab: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("OPTIONAL ANVIL SCENE CASTS (*.BSMITH)")
+                    Text(model.techDetails ? "OPTIONAL ANVIL SCENE CASTS (*.BSMITH)" : "OPTIONAL VISUAL EFFECTS PASSES")
                         .font(.system(size: 10.5, design: .monospaced))
                         .foregroundStyle(BSTheme.sky)
                     Text("Installed Casts (\(model.casts.count))")
@@ -681,7 +681,9 @@ internal struct BSShelvesTab: View {
                 Text("Drop a .bsmith Scene Cast Here (e.g. vol.bsmith)")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(castDropTargeted ? BSTheme.iceBright : BSTheme.textPrimary)
-                Text("Verified as a 64-bit Mach-O .bsmith library, ad-hoc signed, and installed into \(model.displayPath(model.castsDir)).")
+                Text(model.techDetails
+                     ? "Verified as a 64-bit Mach-O .bsmith library, ad-hoc signed, and installed into \(model.displayPath(model.castsDir))."
+                     : "Drop an optional .bsmith visual pass here to verify and add it to Blacksmith.")
                     .font(.system(size: 12))
                     .foregroundStyle(BSTheme.textSecondary)
             }
@@ -713,7 +715,9 @@ internal struct BSShelvesTab: View {
             }
 
             if model.casts.isEmpty {
-                Text("No scene Casts installed yet (empty by default). Drop a .bsmith Cast above or click + Import Cast….")
+                Text(model.techDetails
+                     ? "No scene Casts installed yet (empty by default). Drop a .bsmith Cast above or click + Import Cast…."
+                     : "No extra visual passes installed yet. Open the Masterlist to add optional passes like Volumetric Shadows, or drop one above.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(BSTheme.textMuted)
                     .padding(.vertical, 6)
@@ -762,7 +766,9 @@ internal struct BSShelvesTab: View {
             Text("Drop a Shelf Folder (containing shelf.conf) Here to Install")
                 .font(.system(size: 13.5, weight: .bold))
                 .foregroundStyle(shelfDropTargeted ? BSTheme.iceBright : BSTheme.textPrimary)
-            Text("Empty by default. Installed into \(model.displayPath(model.shelvesDir)) without modifying sealed Blacksmith.app.")
+            Text(model.techDetails
+                 ? "Empty by default. Installed into \(model.displayPath(model.shelvesDir)) without modifying sealed Blacksmith.app."
+                 : "Drop a Shelf folder here to add extra runtimes or store helpers without modifying Blacksmith.app.")
                 .font(.system(size: 12))
                 .foregroundStyle(BSTheme.textSecondary)
                 .multilineTextAlignment(.center)
@@ -791,7 +797,9 @@ internal struct BSShelvesTab: View {
 
         if model.shelves.isEmpty {
             VStack(spacing: 10) {
-                Text("No Shelves installed yet in \(model.displayPath(model.shelvesDir)). Drag a Shelf folder above, click + Import Shelf…, browse the Official Masterlist, or install Wine 11.23 + FEX in 04 Runtimes.")
+                Text(model.techDetails
+                     ? "No Shelves installed yet in \(model.displayPath(model.shelvesDir)). Drag a Shelf folder above, click + Import Shelf…, browse the Official Masterlist, or install Wine 11.23 + FEX in 04 Runtimes."
+                     : "No Shelves installed yet. Shelves add helper toolkits like .NET and Steamworks—open the Masterlist to install them in one click, or drop a Shelf folder above.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(BSTheme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -823,7 +831,7 @@ internal struct BSStoresTab: View {
     }
 
     var body: some View {
-        BSSectionHeader(kicker: "Storefront Connectors", title: "Game Stores") {
+        BSSectionHeader(kicker: model.techDetails ? "Storefront Connectors" : "Connect Your Game Libraries", title: "Game Stores") {
             HStack(spacing: 8) {
                 Button(model.notprotonSetup.checkingLatest ? "Checking…" : "Check Latest NotProton") {
                     model.checkLatestNotProtonVersion()
@@ -843,10 +851,10 @@ internal struct BSStoresTab: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("STEAM PLAY COMPATIBILITY + BLACKSMITH INTERCEPT")
+                    Text(model.techDetails ? "STEAM PLAY COMPATIBILITY + BLACKSMITH INTERCEPT" : "PC LIBRARY ON MACOS")
                         .font(.system(size: 10.5, design: .monospaced))
                         .foregroundStyle(BSTheme.sky)
-                    Text("Steam (via NotProton Compatibility Hook)")
+                    Text(model.techDetails ? "Steam (via NotProton Compatibility Hook)" : "Steam")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(BSTheme.textPrimary)
                 }
@@ -859,7 +867,9 @@ internal struct BSStoresTab: View {
                 )
             }
 
-            Text("NotProton (GPL-3.0) is pulled unmodified from github.com/NotProtonNot/NotProton on demand (zero GPL binaries bundled). NotProton unlocks Steam Play Compatibility Mode on macOS Steam, and Blacksmith registers compatibilitytools.d/notproton-blacksmith-c4 to intercept NotProton's calls straight into Blacksmith's Metal 4 Shopkeep runner.")
+            Text(model.techDetails
+                 ? "NotProton (GPL-3.0) is pulled unmodified from github.com/NotProtonNot/NotProton on demand (zero GPL binaries bundled). NotProton unlocks Steam Play Compatibility Mode on macOS Steam, and Blacksmith registers compatibilitytools.d/notproton-blacksmith-c4 to intercept NotProton's calls straight into Blacksmith's Metal 4 Shopkeep runner."
+                 : "Lets macOS Steam download and launch your Windows games straight through Blacksmith. NotProton is fetched on demand to unlock Steam Play, and Blacksmith steps in automatically whenever you press Play.")
                 .font(.system(size: 12))
                 .foregroundStyle(BSTheme.textSecondary)
 
@@ -994,10 +1004,10 @@ internal struct BSStoresTab: View {
         .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
 
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            plannedStoreCard("Epic Games Store", desc: "Planned Storefront Shelf for Epic Online Services & Unreal Engine titles.")
-            plannedStoreCard("EA App", desc: "Planned Storefront Shelf for Electronic Arts desktop client & background services.")
-            plannedStoreCard("Battle.net / Activision", desc: "Planned Storefront Shelf with Darwin-MSync threading integration.")
-            plannedStoreCard("GOG Galaxy", desc: "Planned Storefront Shelf for DRM-free library launches & cloud saves.")
+            plannedStoreCard("Epic Games Store", desc: model.techDetails ? "Planned Storefront Shelf for Epic Online Services & Unreal Engine titles." : "Coming later — launch Epic Games and Unreal titles right from Blacksmith.")
+            plannedStoreCard("EA App", desc: model.techDetails ? "Planned Storefront Shelf for Electronic Arts desktop client & background services." : "Coming later — run Electronic Arts PC titles and their companion launcher.")
+            plannedStoreCard("Battle.net / Activision", desc: model.techDetails ? "Planned Storefront Shelf with Darwin-MSync threading integration." : "Coming later — play Battle.net games with smooth multi-threaded performance.")
+            plannedStoreCard("GOG Galaxy", desc: model.techDetails ? "Planned Storefront Shelf for DRM-free library launches & cloud saves." : "Coming later — launch your DRM-free GOG library with cloud save support.")
         }
     }
 
@@ -1077,7 +1087,7 @@ internal struct BSLogsAndCacheTab: View {
     var body: some View {
         let withDataCount = model.games.filter { $0.nibbleCount > 0 || $0.cacheFileCount > 0 }.count
 
-        BSSectionHeader(kicker: "Per-Game Diagnostics & Shader Cache", title: "Nibbler .nibble Archives & Cache") {
+        BSSectionHeader(kicker: model.techDetails ? "Per-Game Diagnostics & Shader Cache" : "Crash Logs, Captures & Shader Cache", title: model.techDetails ? "Nibbler .nibble Archives & Cache" : "Logs & Cache") {
             HStack(spacing: 4) {
                 Button("Nibbler Archives") {
                     let shouldPeek = visitedCacheSinceNibbler && model.logsSubView == .cache
@@ -1251,10 +1261,12 @@ internal struct BSLogsAndCacheTab: View {
             }
         } else {
             VStack(spacing: 10) {
-                Text("No Per-Game Blacksmith Folders Discovered Yet")
+                Text(model.techDetails ? "No Per-Game Blacksmith Folders Discovered Yet" : "No Game Logs or Caches Found Yet")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(BSTheme.textPrimary)
-                Text("Launch a game with Blacksmith (which creates <GameFolder>/Blacksmith/Nibbler/*.nibble) or click + Add Game Folder… to point directly at a game or capture directory.")
+                Text(model.techDetails
+                     ? "Launch a game with Blacksmith (which creates <GameFolder>/Blacksmith/Nibbler/*.nibble) or click + Add Game Folder… to point directly at a game or capture directory."
+                     : "Once you launch a game through Blacksmith, its crash logs, captures, and shader caches show up here automatically. You can also add a game folder manually.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(BSTheme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -1348,7 +1360,9 @@ internal struct BSLogsAndCacheTab: View {
                         .padding(16)
                 } else if visibleSlice.isEmpty {
                     Text(model.nibbles.isEmpty
-                         ? "No .nibble archives or logs in this folder yet. Press \(capHotkey) or \(frameHotkey) in-game to capture a .nibble archive."
+                         ? (model.techDetails
+                            ? "No .nibble archives or logs in this folder yet. Press \(capHotkey) or \(frameHotkey) in-game to capture a .nibble archive."
+                            : "No logs captured for this game yet. Press \(capHotkey) or \(frameHotkey) while playing to save a diagnostic snapshot.")
                          : (model.logsLoading ? "Extracting archive in background…" : "No log lines match the active severity/search filter."))
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(BSTheme.textMuted)
