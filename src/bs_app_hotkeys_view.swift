@@ -17,13 +17,13 @@ internal struct BSHotkeysCard: View {
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
-                        Text("Nibbler & Profiler HUD Hotkeys")
+                        Text("HUD & Patron Hotkeys")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(BSTheme.textPrimary)
                         BSMonoPill(text: "hotkeys.conf", fg: BSTheme.sky)
                         BSStatusBadge(text: "LIVE RELOAD", tone: .ok)
                     }
-                    Text("Click Record, then press any key combination (Esc cancels). Saved atomically and hot-reloaded mid-game by blacksmith.bsmith without restarting.")
+                    Text("Click Record, then press any key combination (Esc cancels). Installed Patrons declaring shortcuts appear automatically below and hot-reload live mid-game.")
                         .font(.system(size: 12))
                         .foregroundStyle(BSTheme.textSecondary)
                 }
@@ -56,6 +56,35 @@ internal struct BSHotkeysCard: View {
                         onRecord: { model.startRecordingHotkey(row.hotkeyId) },
                         onUnbind: { model.unbindHotkey(row.hotkeyId) }
                     )
+                }
+            }
+
+            if model.patronHotkeyGroups.isEmpty {
+                Text("Installed Patrons that declare shortcuts automatically populate sections here.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(BSTheme.textMuted)
+            } else {
+                ForEach(model.patronHotkeyGroups) { group in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text(group.patronTitle.uppercased())
+                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                .foregroundStyle(BSTheme.sky)
+                            if !group.patronVersion.isEmpty {
+                                BSMonoPill(text: "v\(group.patronVersion)")
+                            }
+                            BSStatusBadge(text: group.enabled ? "ENABLED" : "DISABLED", tone: group.enabled ? .ok : .muted)
+                        }
+                        .padding(.top, 4)
+                        ForEach(group.rows) { row in
+                            hotkeyRow(
+                                label: row.label, keyTag: row.id, display: row.display,
+                                isUnbound: row.isUnbound, isRec: model.recordingPatronHotkeyId == row.id,
+                                onRecord: { model.startRecordingPatronHotkey(patronStem: row.patronStem, actionId: row.actionId) },
+                                onUnbind: { model.unbindPatronHotkey(patronStem: row.patronStem, actionId: row.actionId) }
+                            )
+                        }
+                    }
                 }
             }
 
