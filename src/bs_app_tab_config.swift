@@ -29,11 +29,13 @@ internal struct BSConfigTab: View {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
-                            Text("Universal Configuration Manager")
+                            Text(model.techDetails ? "Universal Configuration Manager" : "Settings & Storage")
                                 .font(.system(size: 16, weight: .bold)).foregroundStyle(BSTheme.textPrimary)
                             BSStatusBadge(text: hasAnyCustom ? "CUSTOM" : "DEFAULTS", tone: hasAnyCustom ? .warn : .ok)
                         }
-                        Text("Single source of truth for BlacksmithApp, Forge, Patrons, Nibbler, Wine, and FEX. Switching a folder saves blacksmith.conf, creates missing folders, syncs Steam, and reloads live without moving or deleting existing files.")
+                        Text(model.techDetails
+                             ? "Single source of truth for BlacksmithApp, Forge, Patrons, Nibbler, Wine, and FEX. Switching a folder saves blacksmith.conf, creates missing folders, syncs Steam, and reloads live without moving or deleting existing files."
+                             : "Choose where Blacksmith keeps your files, games, and shortcuts. Picking a new folder updates everything live without moving or deleting what you already have.")
                             .font(.system(size: 12)).foregroundStyle(BSTheme.textSecondary)
                     }
                     Spacer(minLength: 8)
@@ -56,14 +58,16 @@ internal struct BSConfigTab: View {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
-                            Text("Windows GPU Temper")
+                            Text(model.techDetails ? "Windows GPU Temper" : "Reported Windows Graphics Card")
                                 .font(.system(size: 14, weight: .bold)).foregroundStyle(BSTheme.textPrimary)
                             BSStatusBadge(
                                 text: model.winGpuSelection.isEmpty ? "AUTO EQUIVALENT" : "OVERRIDE",
                                 tone: model.winGpuSelection.isEmpty ? .ok : .warn
                             )
                         }
-                        Text("Single source of truth for the NVIDIA GPU reported to Windows games across Vulkan, Direct3D, DXGI, and upscaler Patrons.")
+                        Text(model.techDetails
+                             ? "Single source of truth for the NVIDIA GPU reported to Windows games across Vulkan, Direct3D, DXGI, and upscaler Patrons."
+                             : "Controls which NVIDIA graphics card Windows games see—Auto matches your Mac's Apple Silicon automatically.")
                             .font(.system(size: 11.5)).foregroundStyle(BSTheme.textSecondary)
                         BSMonoPill(text: pciTag, fg: model.winGpuSelection.isEmpty ? BSTheme.ice : BSTheme.statusWarn)
                     }
@@ -86,7 +90,9 @@ internal struct BSConfigTab: View {
 
             BSCollapsibleConfigSection(
                 title: "HUD & Patron Hotkeys",
-                subtitle: "Click Record, then press any key combination (Esc cancels). Installed Patrons declaring shortcuts appear automatically below.",
+                subtitle: model.techDetails
+                    ? "Click Record, then press any key combination (Esc cancels). Installed Patrons declaring shortcuts appear automatically below."
+                    : "Customize keyboard shortcuts for the in-game HUD, performance captures, and plugin overlays. Changes apply live while playing.",
                 isExpanded: $hotkeysOpen,
                 badges: {
                     BSMonoPill(text: "hotkeys.conf", fg: BSTheme.sky)
@@ -100,7 +106,9 @@ internal struct BSConfigTab: View {
             let customPrimary = primaryRows.filter(\.isCustom).count
             BSCollapsibleConfigSection(
                 title: "Primary Folder Locations",
-                subtitle: "Hot-configurable Blacksmith Data, Steam, and Prefix folders.",
+                subtitle: model.techDetails
+                    ? "Hot-configurable Blacksmith Data, Steam, and Prefix folders."
+                    : "Choose where Blacksmith stores its files, finds Steam, or saves your Windows game folders.",
                 isExpanded: $primaryFoldersOpen,
                 badges: {
                     BSStatusBadge(
@@ -135,7 +143,9 @@ internal struct BSConfigTab: View {
             let derivedRows = model.configFolders.filter { !$0.isPrimary }
             BSCollapsibleConfigSection(
                 title: "Derived Managed Folders",
-                subtitle: "Subfolders that automatically follow your Blacksmith Folder location.",
+                subtitle: model.techDetails
+                    ? "Subfolders that automatically follow your Blacksmith Folder location."
+                    : "Automatic subfolders for Patrons, Shelves, Wine, and logs—they stay organized inside your main Blacksmith folder.",
                 isExpanded: $derivedFoldersOpen,
                 badges: { BSMonoPill(text: "\(derivedRows.count) folders", fg: BSTheme.textSecondary) }
             ) {

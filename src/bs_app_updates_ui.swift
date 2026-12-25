@@ -560,7 +560,9 @@ internal struct BSAppUpdateBanner: View {
                             Text("Blacksmith App Update Available (v\(app.installedVer) → v\(app.remoteVer))")
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(BSTheme.textPrimary)
-                            Text("Download the latest thin macOS arm64 DMG from GitHub Releases.")
+                            Text(model.techDetails
+                                 ? "Download the latest thin macOS arm64 DMG from GitHub Releases."
+                                 : "A newer version of the Blacksmith desktop app is ready to download.")
                                 .font(.system(size: 12))
                                 .foregroundStyle(BSTheme.textSecondary)
                         }
@@ -576,12 +578,18 @@ internal struct BSAppUpdateBanner: View {
                     HStack(spacing: 12) {
                         BSYellowAlertBadge()
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(core.installed
-                                 ? "Blacksmith Forge Core Runtime Update Available (v\(core.installedVer) → v\(core.remoteVer))"
-                                 : "Blacksmith Forge Core Runtime Not Yet Installed in App Support")
+                            Text(model.techDetails
+                                 ? (core.installed
+                                    ? "Blacksmith Forge Core Runtime Update Available (v\(core.installedVer) → v\(core.remoteVer))"
+                                    : "Blacksmith Forge Core Runtime Not Yet Installed in App Support")
+                                 : (core.installed
+                                    ? "Blacksmith Engine Update Ready (v\(core.installedVer) → v\(core.remoteVer))"
+                                    : "Install the Blacksmith Engine to Get Started"))
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(BSTheme.textPrimary)
-                            Text("Installs directly into \(model.displayPath(model.forgeDir)) and automatically syncs your Wine bridge.")
+                            Text(model.techDetails
+                                 ? "Installs directly into \(model.displayPath(model.forgeDir)) and automatically syncs your Wine bridge."
+                                 : "Downloads the Metal 4 game engine and keeps your Windows runner synced automatically.")
                                 .font(.system(size: 12))
                                 .foregroundStyle(BSTheme.textSecondary)
                         }
@@ -619,7 +627,7 @@ internal struct BSCoreRuntimeUpdateCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         if updAvail || !installed { BSYellowAlertBadge() }
-                        Text("Blacksmith Forge Core Runtime (Metal 4 + Wine Ingress)")
+                        Text(model.techDetails ? "Blacksmith Forge Core Runtime (Metal 4 + Wine Ingress)" : "Blacksmith Engine (Metal 4 Core)")
                             .font(.system(size: 14.5, weight: .bold))
                             .foregroundStyle(BSTheme.textPrimary)
                         if let c = core, !c.installedVer.isEmpty {
@@ -630,7 +638,9 @@ internal struct BSCoreRuntimeUpdateCard: View {
                             tone: updAvail ? .warn : (installed ? .ok : .warn)
                         )
                     }
-                    Text("Managed inside \(model.displayPath(model.forgeDir)) from frumplethrall/Blacksmith.forge. Updating Core atomically replaces Forge Runtime and automatically re-syncs BlacksmithWINE.app when installed.")
+                    Text(model.techDetails
+                         ? "Managed inside \(model.displayPath(model.forgeDir)) from frumplethrall/Blacksmith.forge. Updating Core atomically replaces Forge Runtime and automatically re-syncs BlacksmithWINE.app when installed."
+                         : "The core engine that turns Windows graphics into native Metal 4 on your Mac. Updates swap in cleanly and re-sync Wine automatically.")
                         .font(.system(size: 12))
                         .foregroundStyle(BSTheme.textSecondary)
                 }
@@ -845,7 +855,9 @@ internal struct BSRecommendedFirstPatronsCard: View {
                     tone: model.starterPatronsInstalled ? .ok : .warn
                 )
             }
-            Text("Install Vulkan, DXVK, Display, GDI, and Overlay in one click from GitHub Releases so games have graphics translation, native window presentation, and the in-game HUD ready out of the box.")
+            Text(model.techDetails
+                 ? "Install Vulkan, DXVK, Display, GDI, and Overlay in one click from GitHub Releases so games have graphics translation, native window presentation, and the in-game HUD ready out of the box."
+                 : "Installs the five essential plugins—Vulkan, DXVK, Display, GDI, and Overlay—in one click so games get fast graphics, proper Mac windows, and the in-game HUD right away.")
                 .font(.system(size: 12))
                 .foregroundStyle(BSTheme.textSecondary)
             HStack(spacing: 6) {

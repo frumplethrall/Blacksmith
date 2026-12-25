@@ -266,7 +266,9 @@ private struct BSCompatSnippetModal: View {
         VStack(spacing: 0) {
             modalHeader(title: "Export Compatibility Report Snippet") { model.activeModal = .none }
             VStack(alignment: .leading, spacing: 10) {
-                Text("Sanitized hardware, ABI, and Patron boot-order telemetry ready to paste into a bug or compatibility report.")
+                Text(model.techDetails
+                     ? "Sanitized hardware, ABI, and Patron boot-order telemetry ready to paste into a bug or compatibility report."
+                     : "A clean summary of your Mac, installed plugins, and boot order—safe to paste into a bug report or Discord.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(BSTheme.textSecondary)
                 ScrollView {
@@ -423,7 +425,9 @@ private struct BSPatronMasterlistModal: View {
         BSMasterlistModalShell(
             model: model,
             title: "Official Patron Masterlist",
-            subtitle: "One-Click SHA-256 Verified Patron Install & Update",
+            subtitle: model.techDetails
+                ? "One-Click SHA-256 Verified Patron Install & Update"
+                : "Browse verified graphics drivers, overlays, and upscalers you can install in one click.",
             updateCount: model.patronMasterlistUpdateCount,
             headerActions: { EmptyView() },
             content: { BSMasterlistPatronsSection(model: model) }
@@ -440,7 +444,9 @@ private struct BSShelvesMasterlistModal: View {
         BSMasterlistModalShell(
             model: model,
             title: "Official Shelves & Casts Masterlist",
-            subtitle: "One-Click Install & Update into App Support",
+            subtitle: model.techDetails
+                ? "One-Click Install & Update into App Support"
+                : "Install helpful Windows runtimes and optional visual passes in one click.",
             updateCount: model.shelvesMasterlistUpdateCount,
             headerActions: {
                 Button(busyAll ? "Installing All…" : (pending.isEmpty ? "All Up to Date" : "Install All (\(pending.count))")) {
