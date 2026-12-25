@@ -9,7 +9,9 @@ internal struct BSConfigTab: View {
     @ObservedObject var model: BSAppModel
 
     private var hasAnyCustom: Bool { model.configFolders.contains(where: \.isCustom) }
-    private var busySwitch: Bool { model.installerBusy || model.wineSetupBusy || model.notprotonSetup.busy }
+    private var busySwitch: Bool {
+        model.installerBusy || model.wineSetupBusy || model.notprotonSetup.busy || !model.activeInstallKey.isEmpty
+    }
 
     private func card<C: View>(@ViewBuilder content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8, content: content)
@@ -78,6 +80,8 @@ internal struct BSConfigTab: View {
                         .disabled(model.winGpuSelection.isEmpty)
                 }
             }
+
+            BSHotkeysCard(model: model)
 
             card {
                 Text("PRIMARY FOLDER LOCATIONS (HOT-CONFIGURABLE)")
