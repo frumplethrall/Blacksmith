@@ -207,13 +207,6 @@ private struct BSWineSetupTerminalDrawer: View {
                     model.copyToClipboard(model.wineSetupLog, toast: "Copied Wine setup log")
                 }
                 .buttonStyle(BSButtonStyle(kind: .secondary))
-                if !model.wineSetupBusy {
-                    Button("Clear") {
-                        model.wineSetupLog = ""
-                        model.wineSetupProgress.reset()
-                    }
-                    .buttonStyle(BSButtonStyle(kind: .secondary))
-                }
             }
             ScrollViewReader { proxy in
                 ScrollView {
@@ -235,6 +228,85 @@ private struct BSWineSetupTerminalDrawer: View {
             .background(BSTheme.bgConsole)
             .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
         }
+    }
+}
+
+private struct BSWineSetupProgressPanel: View {
+    @ObservedObject var model: BSAppModel
+
+    private var barColor: Color {
+        switch model.wineSetupProgress.outcome {
+        case .succeeded: return BSTheme.statusOk
+        case .failed: return BSTheme.statusErr
+        case .idle, .running: return BSTheme.sky
+        }
+    }
+
+    var body: some View {
+        let prog = model.wineSetupProgress
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(prog.stageLabel.isEmpty ? model.redactHome(model.wineSetupStatus) : prog.stageLabel)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(BSTheme.textPrimary)
+                    if !prog.etaHint.isEmpty {
+                        Text(prog.etaHint)
+                            .font(.system(size: 11))
+                            .foregroundStyle(prog.outcome == .failed ? BSTheme.statusErrText : BSTheme.textSecondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                Text(prog.percentText)
+                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(barColor)
+                if !model.wineSetupBusy {
+                    Button("Clear") {
+                        model.wineSetupLog = ""
+                        model.wineSetupProgress.reset()
+                    }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+                }
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) { model.wineSetupProgress.terminalExpanded.toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("Terminal").font(.system(size: 11, weight: .semibold))
+                        Image(systemName: prog.terminalExpanded ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                    }
+                    .foregroundStyle(BSTheme.ice)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(BSTheme.bgElevated)
+                    .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusSm))
+                }
+                .buttonStyle(.plain)
+                .help(prog.terminalExpanded ? "Hide live terminal output" : "Watch live terminal output")
+            }
+
+            GeometryReader { geo in
+                let clamped = min(1.0, max(0.02, prog.fraction))
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: BSTheme.radiusSm)
+                        .fill(BSTheme.bgConsole)
+                        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
+                    RoundedRectangle(cornerRadius: BSTheme.radiusSm)
+                        .fill(barColor)
+                        .frame(width: geo.size.width * clamped)
+                        .animation(.easeOut(duration: 0.25), value: clamped)
+                }
+            }
+            .frame(height: 8)
+
+            if prog.terminalExpanded {
+                BSWineSetupTerminalDrawer(model: model)
+            }
+        }
+        .padding(10)
+        .background(BSTheme.bgCanvas)
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusSm))
     }
 }
 
@@ -443,7 +515,7 @@ internal struct BSRuntimesTab: View {
             }
 
             if model.wineSetupBusy || !model.wineSetupLog.isEmpty {
-                BSWineSetupTerminalDrawer(model: model)
+                BSWineSetupProgressPanel(model: model)
             }
         }
         .padding(14)
