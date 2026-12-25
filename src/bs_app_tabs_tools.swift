@@ -42,8 +42,11 @@ internal struct BSPatronsCatalogTab: View {
                     .buttonStyle(BSButtonStyle(kind: .secondary))
                 Button("+ Import .patron…") { model.promptImportPatronPanel() }
                     .buttonStyle(BSButtonStyle(kind: .primary))
+                    .disabled(!model.canInstallLayers)
             }
         }
+
+        BSEngineRequiredBanner(model: model)
 
         // One-click Recommended First Patrons starter pack (Vulkan, DXVK, DX12, Display, GDI, Overlay)
         if !model.starterPatronsInstalled || !model.starterPatronsStatus.isEmpty {
@@ -98,7 +101,7 @@ internal struct BSPatronsCatalogTab: View {
                                     model.installUpdateItem(upd)
                                 }
                                 .buttonStyle(BSButtonStyle(kind: .primary))
-                                .disabled(!model.activeInstallKey.isEmpty || !upd.compatible)
+                                .disabled(!model.canInstallLayers || !model.activeInstallKey.isEmpty || !upd.compatible)
                             }
                             Button(p.enabled ? "Disable" : "Enable") {
                                 model.togglePatron(p.stem)
@@ -704,8 +707,11 @@ internal struct BSShelvesTab: View {
                     model.promptImportShelfPanel()
                 }
                 .buttonStyle(BSButtonStyle(kind: .primary))
+                .disabled(!model.canInstallLayers)
             }
         }
+
+        BSEngineRequiredBanner(model: model)
 
         if !model.starterShelvesInstalled || !model.starterShelvesStatus.isEmpty {
             BSRecommendedFirstShelvesCard(model: model)
@@ -770,6 +776,7 @@ internal struct BSShelvesTab: View {
                     .buttonStyle(BSButtonStyle(kind: .secondary))
                 Button("+ Import Cast…") { model.promptImportCastPanel() }
                     .buttonStyle(BSButtonStyle(kind: .primary))
+                    .disabled(!model.canInstallLayers)
             }
 
             VStack(spacing: 6) {
@@ -942,6 +949,8 @@ internal struct BSStoresTab: View {
             }
         }
 
+        BSEngineRequiredBanner(model: model)
+
         // Full-width Live Steam + NotProton Connector Card
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top) {
@@ -1030,12 +1039,13 @@ internal struct BSStoresTab: View {
                         model.startNotProtonDownload(openAfter: true)
                     }
                     .buttonStyle(BSButtonStyle(kind: (!model.installerState.notprotonAppFound || hasNotProtonUpdate) ? .primary : .secondary))
-                    .disabled(!model.installerState.notprotonSetupReady)
+                    .disabled(!model.canInstallNotProtonStep || !model.installerState.notprotonSetupReady)
                 }
 
                 if model.installerState.notprotonAppFound {
                     Button("Open NotProton") { model.openNotProtonApp() }
                         .buttonStyle(BSButtonStyle(kind: !model.installerState.notprotonSteamHooked ? .primary : .secondary))
+                        .disabled(!model.canInstallNotProtonStep)
                 }
 
                 if !model.wineStatus.bridgeSynced {
@@ -1055,8 +1065,8 @@ internal struct BSStoresTab: View {
                     Button("Configure Steam Default") {
                         model.requestInstallBlacksmith()
                     }
-                    .buttonStyle(BSButtonStyle(kind: model.installerState.notprotonSteamHooked ? .primary : .secondary))
-                    .disabled(model.installerBusy || !model.installerState.steamConfigFound || !model.installerState.notprotonSteamHooked)
+                    .buttonStyle(BSButtonStyle(kind: model.canForceCompatStep ? .primary : .secondary))
+                    .disabled(model.installerBusy || !model.canForceCompatStep)
                 }
             }
 

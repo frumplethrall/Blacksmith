@@ -455,7 +455,7 @@ private struct BSShelvesMasterlistModal: View {
                     model.installAllShelvesAndCasts()
                 }
                 .buttonStyle(BSButtonStyle(kind: pending.isEmpty ? .secondary : .primary))
-                .disabled(!model.activeInstallKey.isEmpty || pending.isEmpty)
+                .disabled(!model.canInstallLayers || !model.activeInstallKey.isEmpty || pending.isEmpty)
             },
             content: { BSMasterlistShelvesAndCastsSection(model: model) }
         )

@@ -778,11 +778,43 @@ internal struct BSCoreRuntimeUpdateCard: View {
     }
 }
 
+internal struct BSEngineRequiredBanner: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        if !model.coreEngineReady {
+            HStack(spacing: 12) {
+                BSYellowAlertBadge()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Step 1 Required: Install Blacksmith Engine First")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(BSTheme.textPrimary)
+                    Text("Layers are locked until the core Engine is installed in 04 Runtimes so nothing gets overwritten out of order.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(BSTheme.textSecondary)
+                }
+                Spacer(minLength: 8)
+                Button("Go to Step 1: Engine →") {
+                    model.activeModal = .none
+                    model.activeTab = .runtimes
+                }
+                .buttonStyle(BSButtonStyle(kind: .primary))
+            }
+            .padding(12)
+            .background(BSTheme.bgPanel)
+            .overlay(alignment: .leading) { Rectangle().fill(BSTheme.statusWarn).frame(width: 3) }
+            .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.statusWarn.opacity(0.65), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        }
+    }
+}
+
 internal struct BSMasterlistPatronsSection: View {
     @ObservedObject var model: BSAppModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            BSEngineRequiredBanner(model: model)
             if model.masterlistPatrons.isEmpty {
                 Text(model.updatesChecking ? "Fetching Blacksmith Masterlist from GitHub…" : "Click 'Check Updates' to browse official Patrons from GitHub Releases.")
                     .font(.system(size: 12))
@@ -820,7 +852,7 @@ internal struct BSMasterlistPatronsSection: View {
                                     model.installUpdateItem(item)
                                 }
                                 .buttonStyle(BSButtonStyle(kind: (item.updateAvailable || !item.installed) ? .primary : .secondary))
-                                .disabled(!model.activeInstallKey.isEmpty || !item.compatible)
+                                .disabled(!model.canInstallLayers || !model.activeInstallKey.isEmpty || !item.compatible)
                             }
                         }
                         .padding(12)
@@ -871,7 +903,7 @@ internal struct BSMasterlistPatronsSection: View {
                             model.installUpdateItem(prev, repoOverride: prev.repo)
                         }
                         .buttonStyle(BSButtonStyle(kind: .primary))
-                        .disabled(!model.activeInstallKey.isEmpty || !prev.compatible)
+                        .disabled(!model.canInstallLayers || !model.activeInstallKey.isEmpty || !prev.compatible)
                     }
                     .padding(10)
                     .background(BSTheme.bgCanvas)
@@ -890,6 +922,7 @@ internal struct BSMasterlistShelvesAndCastsSection: View {
     var body: some View {
         let catalog = model.masterlistShelvesAndCasts
         VStack(alignment: .leading, spacing: 12) {
+            BSEngineRequiredBanner(model: model)
             if catalog.isEmpty {
                 Text(model.updatesChecking ? "Checking official Shelves & Casts…" : "Click 'Check Updates' to fetch official Shelves & Casts from GitHub Releases.")
                     .font(.system(size: 12))
@@ -921,7 +954,7 @@ internal struct BSMasterlistShelvesAndCastsSection: View {
                             model.installUpdateItem(item)
                         }
                         .buttonStyle(BSButtonStyle(kind: (item.updateAvailable || !item.installed) ? .primary : .secondary))
-                        .disabled(!model.activeInstallKey.isEmpty || !item.compatible)
+                        .disabled(!model.canInstallLayers || !model.activeInstallKey.isEmpty || !item.compatible)
                     }
                     .padding(12)
                     .background(BSTheme.bgCanvas)
@@ -980,7 +1013,7 @@ internal struct BSRecommendedFirstPatronsCard: View {
                     model.installRecommendedFirstPatrons()
                 }
                 .buttonStyle(BSButtonStyle(kind: model.starterPatronsInstalled ? .secondary : .primary))
-                .disabled(!model.activeInstallKey.isEmpty || model.starterPatronsInstalled)
+                .disabled(!model.canInstallLayers || !model.activeInstallKey.isEmpty || model.starterPatronsInstalled)
             }
         }
         .padding(14)
@@ -1042,7 +1075,7 @@ internal struct BSRecommendedFirstShelvesCard: View {
                     model.installRecommendedShelves()
                 }
                 .buttonStyle(BSButtonStyle(kind: model.starterShelvesInstalled ? .secondary : .primary))
-                .disabled(!model.activeInstallKey.isEmpty || model.starterShelvesInstalled)
+                .disabled(!model.canInstallLayers || !model.activeInstallKey.isEmpty || model.starterShelvesInstalled)
                 Button("Browse Masterlist…") { model.openShelvesMasterlistModal() }
                     .buttonStyle(BSButtonStyle(kind: .secondary))
             }
