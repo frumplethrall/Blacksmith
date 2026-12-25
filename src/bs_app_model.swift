@@ -52,7 +52,7 @@ internal enum BSModalSheet: Equatable {
     case testBuild
     case about
     case compatSnippet
-    case scaffold
+    case scaffold, patronMasterlist
 }
 
 internal struct BSAppSysInfo {

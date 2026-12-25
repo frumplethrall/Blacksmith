@@ -61,6 +61,21 @@ internal extension BSAppModel {
         updateItems.filter { $0.kind == BS_APP_UPD_PATRON }
     }
 
+    var patronMasterlistUpdateCount: Int {
+        masterlistPatrons.filter(\.updateAvailable).count
+    }
+
+    var hasPatronMasterlistUpdateAlert: Bool {
+        patronMasterlistUpdateCount > 0 || (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_PATRONS)) != 0
+    }
+
+    func openPatronMasterlistModal() {
+        activeModal = .patronMasterlist
+        if masterlistPatrons.isEmpty && !updatesChecking {
+            checkUpdatesAsync(silent: true)
+        }
+    }
+
     var masterlistShelves: [BSUpdateItem] {
         updateItems.filter { $0.kind == BS_APP_UPD_SHELF }
     }

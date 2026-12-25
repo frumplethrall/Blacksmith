@@ -73,6 +73,8 @@ internal struct BSModalOverlayHost: View {
                 BSCompatSnippetModal(model: model)
             case .scaffold:
                 BSScaffoldModal(model: model)
+            case .patronMasterlist:
+                BSPatronMasterlistModal(model: model)
             case .none:
                 EmptyView()
             }
@@ -343,6 +345,70 @@ private struct BSScaffoldModal: View {
             .overlay(alignment: .top) { Rectangle().fill(BSTheme.borderDefault).frame(height: 1) }
         }
         .frame(maxWidth: 680)
+        .background(BSTheme.bgPanel)
+        .overlay(alignment: .top) { Rectangle().fill(BSTheme.sky).frame(height: 2) }
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderPill, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        .shadow(color: .black.opacity(0.75), radius: 28, y: 12)
+    }
+}
+
+private struct BSPatronMasterlistModal: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        let updCount = model.patronMasterlistUpdateCount
+        VStack(spacing: 0) {
+            modalHeader(title: "Official Patron Masterlist") { model.activeModal = .none }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("GITHUB RELEASES (frumplethrall)")
+                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(BSTheme.sky)
+                            Text("One-Click SHA-256 Verified Patron Install & Update")
+                                .font(.system(size: 13.5, weight: .bold))
+                                .foregroundStyle(BSTheme.textPrimary)
+                        }
+                        Spacer()
+                        if updCount > 0 {
+                            BSStatusBadge(
+                                text: "\(updCount) UPDATE\(updCount == 1 ? "" : "S") AVAILABLE",
+                                tone: .warn
+                            )
+                        }
+                    }
+
+                    BSMasterlistPatronsSection(model: model)
+                }
+                .padding(16)
+            }
+            .frame(maxHeight: 520)
+
+            HStack(spacing: 10) {
+                Button(model.updatesChecking ? "Checking…" : "↻ Check Updates") {
+                    model.checkUpdatesAsync(silent: false)
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                .disabled(model.updatesChecking)
+                if !model.updatesCheckedAt.isEmpty {
+                    Text("Checked \(model.updatesCheckedAt)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(BSTheme.textMuted)
+                }
+                Spacer()
+                Button("Close") { model.activeModal = .none }
+                    .buttonStyle(BSButtonStyle(kind: .primary))
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(BSTheme.bgCommand)
+            .overlay(alignment: .top) { Rectangle().fill(BSTheme.borderDefault).frame(height: 1) }
+        }
+        .frame(maxWidth: 780)
         .background(BSTheme.bgPanel)
         .overlay(alignment: .top) { Rectangle().fill(BSTheme.sky).frame(height: 2) }
         .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderPill, lineWidth: 1))
