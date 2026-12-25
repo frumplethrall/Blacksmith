@@ -13,6 +13,11 @@ import AppKit
 import BsAppC
 import SwiftUI
 
+internal struct BSStarterPatronSpec: Identifiable, Sendable {
+    let id: String
+    let label: String
+}
+
 internal struct BSUpdateItem: Identifiable, Hashable {
     let kindRaw: UInt32
     let id: String
@@ -80,6 +85,7 @@ internal extension BSAppModel {
             return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_RUNTIMES)) != 0
                 || !installerState.bundledRuntimeReady
                 || !wineStatus.bridgeSynced
+                || !starterPatronsInstalled
         case .shelves:
             return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_SHELVES)) != 0
         case .stores:
@@ -253,6 +259,98 @@ internal extension BSAppModel {
                 } else {
                     self.showToast(msg.isEmpty ? "Install failed for \(item.name)" : msg, canUndo: false)
                 }
+            }
+        }
+    }
+
+    var starterPatronSpecs: [BSStarterPatronSpec] {
+        [
+            BSStarterPatronSpec(id: "vk", label: "Vulkan"),
+            BSStarterPatronSpec(id: "dxvk", label: "DXVK"),
+            BSStarterPatronSpec(id: "display", label: "Display"),
+            BSStarterPatronSpec(id: "gdi", label: "GDI"),
+            BSStarterPatronSpec(id: "overlay", label: "Overlay"),
+        ]
+    }
+
+    func isStarterPatronInstalled(_ id: String) -> Bool {
+        let target = id.lowercased()
+        return patrons.contains { $0.stem.lowercased() == target }
+    }
+
+    var starterPatronsMissing: [BSStarterPatronSpec] {
+        starterPatronSpecs.filter { !isStarterPatronInstalled($0.id) }
+    }
+
+    var starterPatronsInstalledCount: Int {
+        starterPatronSpecs.count - starterPatronsMissing.count
+    }
+
+    var starterPatronsInstalled: Bool {
+        starterPatronsMissing.isEmpty
+    }
+
+    func installRecommendedFirstPatrons() {
+        if !activeInstallKey.isEmpty { return }
+        let missing = starterPatronsMissing
+        if missing.isEmpty {
+            let msg = "All \(starterPatronSpecs.count) recommended first Patrons are already installed."
+            starterPatronsStatus = msg
+            showToast(msg, canUndo: false)
+            return
+        }
+        activeInstallKey = "starter-patrons"
+        starterPatronsStatus = "Installing \(missing.count) recommended first Patron(s)…"
+        let ad = appDataDir
+        let sa = selfAppPath
+        DispatchQueue.global(qos: .userInitiated).async(group: opGroup) { [weak self] in
+            var installed: [String] = []
+            var failed: [String] = []
+            for (idx, spec) in missing.enumerated() {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !self.terminating else { return }
+                    self.starterPatronsStatus = "Installing \(spec.label) (\(idx + 1)/\(missing.count))…"
+                }
+                var ok = false
+                var msg = ""
+                if let buf = appAllocZeroed(CChar.self, count: 512) {
+                    defer { bs_mem_host_free(nil, buf) }
+                    let rc: Int32 = ad.withCString { adPtr in
+                        sa.withCString { saPtr in
+                            spec.id.withCString { idPtr in
+                                bs_app_updates_install(adPtr, saPtr, BS_APP_UPD_PATRON, idPtr, nil, nil, buf, 512)
+                            }
+                        }
+                    }
+                    ok = (rc == 0)
+                    msg = String(cString: buf)
+                }
+                if ok {
+                    installed.append(spec.label)
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, !self.terminating else { return }
+                        self.refreshAllSync()
+                    }
+                } else {
+                    failed.append(msg.isEmpty ? spec.label : "\(spec.label) (\(msg))")
+                }
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.terminating else { return }
+                self.activeInstallKey = ""
+                self.refreshAllSync()
+                let summary: String
+                if failed.isEmpty {
+                    summary = "Installed \(installed.count) recommended first Patron(s): \(installed.joined(separator: ", "))"
+                } else if installed.isEmpty {
+                    summary = "Starter Patrons install failed: \(failed.joined(separator: "; "))"
+                } else {
+                    summary = "Installed \(installed.joined(separator: ", ")); failed: \(failed.joined(separator: "; "))"
+                }
+                let safe = self.redactHome(summary)
+                self.starterPatronsStatus = safe
+                self.showToast(safe, canUndo: false)
+                self.checkUpdatesAsync(silent: true)
             }
         }
     }
