@@ -66,7 +66,8 @@ make dist-thin  # Package thin distributable DMG (zero Wine/NotProton bundled)
 
 ## Licensing
 
-- **Blacksmith Desktop App (`frumplethrall/Blacksmith`):** [MIT License](LICENSE).
-- **Blacksmith Forge Engine (`frumplethrall/Blacksmith.forge`):** [PolyForm Strict License 1.0.0](https://github.com/frumplethrall/Blacksmith.forge/blob/main/LICENSE) (source-available — open to inspect and run for personal and noncommercial use; redistribution or commercial use requires author permission).
+- **Blacksmith Desktop App Source (`frumplethrall/Blacksmith`):** [MIT License](LICENSE).
+- **Bundled Blacksmith Forge Engine (`blacksmith.bsmith`):** The `blacksmith.bsmith` library bundled inside `Blacksmith.app` is [Blacksmith Forge](https://github.com/frumplethrall/Blacksmith.forge) and remains governed strictly by the [PolyForm Strict License 1.0.0](resources/FORGE_LICENSE.txt) (NOT the MIT License — open to inspect and run for personal and noncommercial use; redistribution or commercial use requires author permission).
+- **Wine Patch Series (`resources/wine-patches/`):** **GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later)** matching upstream Wine (see [NOTICE](NOTICE)).
 - **FEX-Emu:** MIT License (`resources/FEX_MIT_LICENSE.txt`).
-- **Wine (LGPL-2.1) & NotProton (GPL-3.0):** Never bundled in Blacksmith releases; fetched unmodified from official upstream releases upon user installation.
+- **Upstream Wine (LGPL-2.1-or-later) & NotProton (GPL-3.0):** Never bundled in Blacksmith releases; fetched unmodified from official upstream releases upon user installation.
