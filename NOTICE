@@ -22,3 +22,10 @@ Blacksmith Desktop App (frumplethrall/Blacksmith) — Licensing & Third-Party No
    - Upstream Wine (LGPL-2.1-or-later) is downloaded unmodified from WineHQ on user setup.
    - Upstream NotProton (GPL-3.0) and Valve Proton `lsteamclient` sources are fetched
      unmodified from official upstream releases upon user-initiated installation.
+
+5. Bundled About Screen Music (`resources/shipyard.mod`):
+   Music: "Shipyard" (shipyard.mod) by Dan Nicholson, from Star Control II, distributed with
+   The Ur-Quan Masters (https://sc2.sourceforge.net/). Copyright (C) 1992, 1993, 2002
+   Toys for Bob, Inc. or their respective creators. Licensed under CC BY-NC-SA 2.5
+   (https://creativecommons.org/licenses/by-nc-sa/2.5/). It is not covered by the app's
+   MIT license.
