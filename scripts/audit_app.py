@@ -482,13 +482,18 @@ def main():
             with open(ap_png, "rb") as f:
                 if f.read(8) != b"\x89PNG\r\n\x1a\n":
                     errs.append(f"Contents/Resources/{ui_asset} is not a valid PNG")
-    mid_path = os.path.join(args.app, "Contents", "Resources", "win-passport.mid")
-    if not os.path.isfile(mid_path):
-        errs.append("missing Contents/Resources/win-passport.mid")
+    if os.path.exists("resources/win-passport.mid") or os.path.exists(
+        os.path.join(args.app, "Contents", "Resources", "win-passport.mid")
+    ):
+        errs.append("forbidden copyrighted asset win-passport.mid found in resources or app bundle")
+    mod_path = os.path.join(args.app, "Contents", "Resources", "shipyard.mod")
+    if not os.path.isfile(mod_path):
+        errs.append("missing Contents/Resources/shipyard.mod")
     else:
-        with open(mid_path, "rb") as f:
-            if f.read(4) != b"MThd":
-                errs.append("Contents/Resources/win-passport.mid does not start with valid SMF 'MThd' header")
+        with open(mod_path, "rb") as f:
+            hdr = f.read(1084)
+            if len(hdr) < 1084 or hdr[1080:1084] not in (b"M.K.", b"M!K!", b"FLT4", b"4CHN", b"6CHN", b"8CHN"):
+                errs.append("Contents/Resources/shipyard.mod is not a valid ProTracker MOD module")
 
     steam_dir = os.path.join(args.app, "Contents", "Resources", "runtime", "steam-tool")
     if os.path.isdir(steam_dir):

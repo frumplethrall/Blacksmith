@@ -68,7 +68,7 @@ $(OBJ)/app_%.o: src/%.c | $(OBJ)
 $(APP_MAIN_OBJ): $(APP_SWIFT_SRCS) src/module.modulemap src/bs_app_swift_bridge.h include/bs_app_version.h include/bs_app_config.h include/bs_app_installer.h include/bs_app_layers.h include/bs_app_modplay.h include/bs_app_patrons.h include/bs_app_runtime.h include/bs_app_selftest.h include/bs_app_diagnostics.h include/bs_app_dev.h include/bs_app_updates.h | $(OBJ)
 	$(SWIFTC) $(SWIFTFLAGS_APP) -whole-module-optimization -module-name BsAppMain -c $(APP_SWIFT_SRCS) -o $@ && touch $@
 
-$(APP_BIN): $(APP_MAIN_OBJ) $(APP_C_OBJS) $(BS_SDK_HOST_LIB_MK) include/bs_app_version.h resources/Info.plist resources/patrons.conf resources/AppIcon.icns resources/blacksmith_icon.png resources/blacksmith_wordmark.png resources/nibbler_peek.png resources/win-passport.mid resources/bs_setup_wine.py resources/bs_setup_notproton.py resources/bs_masterlist.py masterlist.json LICENSE NOTICE resources/FORGE_LICENSE.txt resources/FEX_MIT_LICENSE.txt $(wildcard $(FEX_STAGE_DIR)/* $(FEX_STAGE_DIR)/*/*) | $(BUILD)
+$(APP_BIN): $(APP_MAIN_OBJ) $(APP_C_OBJS) $(BS_SDK_HOST_LIB_MK) include/bs_app_version.h resources/Info.plist resources/patrons.conf resources/AppIcon.icns resources/blacksmith_icon.png resources/blacksmith_wordmark.png resources/nibbler_peek.png resources/shipyard.mod resources/bs_setup_wine.py resources/bs_setup_notproton.py resources/bs_masterlist.py masterlist.json LICENSE NOTICE resources/FORGE_LICENSE.txt resources/FEX_MIT_LICENSE.txt $(wildcard $(FEX_STAGE_DIR)/* $(FEX_STAGE_DIR)/*/*) | $(BUILD)
 	@rm -rf "$(APP_BUNDLE)"
 	@mkdir -p "$(APP_BUNDLE)/Contents/MacOS" \
 	          "$(APP_BUNDLE)/Contents/Resources/Patrons" \
@@ -87,7 +87,7 @@ $(APP_BIN): $(APP_MAIN_OBJ) $(APP_C_OBJS) $(BS_SDK_HOST_LIB_MK) include/bs_app_v
 	cp resources/blacksmith_icon.png "$(APP_BUNDLE)/Contents/Resources/blacksmith_icon.png"
 	cp resources/blacksmith_wordmark.png "$(APP_BUNDLE)/Contents/Resources/blacksmith_wordmark.png"
 	cp resources/nibbler_peek.png "$(APP_BUNDLE)/Contents/Resources/nibbler_peek.png"
-	cp resources/win-passport.mid "$(APP_BUNDLE)/Contents/Resources/win-passport.mid"
+	cp resources/shipyard.mod "$(APP_BUNDLE)/Contents/Resources/shipyard.mod"
 	cp "$(BS_SDK_HOST_LIB)" "$(APP_BUNDLE)/Contents/Resources/runtime/bin/blacksmith.bsmith"
 	cp resources/bs_masterlist.py "$(APP_BUNDLE)/Contents/Resources/updates/bs_masterlist.py"
 	chmod +x "$(APP_BUNDLE)/Contents/Resources/updates/bs_masterlist.py"
