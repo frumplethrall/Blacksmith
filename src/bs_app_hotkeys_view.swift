@@ -14,26 +14,6 @@ internal struct BSHotkeysCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 8) {
-                        Text("HUD & Patron Hotkeys")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(BSTheme.textPrimary)
-                        BSMonoPill(text: "hotkeys.conf", fg: BSTheme.sky)
-                        BSStatusBadge(text: "LIVE RELOAD", tone: .ok)
-                    }
-                    Text("Click Record, then press any key combination (Esc cancels). Installed Patrons declaring shortcuts appear automatically below and hot-reload live mid-game.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(BSTheme.textSecondary)
-                }
-                Spacer(minLength: 8)
-                Button("Reset Defaults") {
-                    model.resetHotkeysToDefaults()
-                }
-                .buttonStyle(BSButtonStyle(kind: .secondary))
-            }
-
             if !model.hotkeyError.isEmpty {
                 Text(model.redactHome(model.hotkeyError))
                     .font(.system(size: 12, design: .monospaced))
@@ -46,9 +26,14 @@ internal struct BSHotkeysCard: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("BLACKSMITH HUD & NIBBLER")
-                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(BSTheme.textMuted)
+                HStack {
+                    Text("BLACKSMITH HUD & NIBBLER")
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(BSTheme.textMuted)
+                    Spacer()
+                    Button("Reset Defaults") { model.resetHotkeysToDefaults() }
+                        .buttonStyle(BSButtonStyle(kind: .secondary))
+                }
                 ForEach(model.hotkeys) { row in
                     hotkeyRow(
                         label: row.label, keyTag: row.keyName, display: row.display,
@@ -94,10 +79,6 @@ internal struct BSHotkeysCard: View {
                     .foregroundStyle(BSTheme.textMuted)
             }
         }
-        .padding(14)
-        .background(BSTheme.bgPanel)
-        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
         .onDisappear {
             model.cancelHotkeyRecording()
         }

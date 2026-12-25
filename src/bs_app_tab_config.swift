@@ -7,6 +7,7 @@ import SwiftUI
 
 internal struct BSConfigTab: View {
     @ObservedObject var model: BSAppModel
+    @State private var hotkeysOpen: Bool = false
     @State private var primaryFoldersOpen: Bool = false
     @State private var derivedFoldersOpen: Bool = false
 
@@ -83,7 +84,17 @@ internal struct BSConfigTab: View {
                 }
             }
 
-            BSHotkeysCard(model: model)
+            BSCollapsibleConfigSection(
+                title: "HUD & Patron Hotkeys",
+                subtitle: "Click Record, then press any key combination (Esc cancels). Installed Patrons declaring shortcuts appear automatically below.",
+                isExpanded: $hotkeysOpen,
+                badges: {
+                    BSMonoPill(text: "hotkeys.conf", fg: BSTheme.sky)
+                    BSStatusBadge(text: "LIVE RELOAD", tone: .ok)
+                }
+            ) {
+                BSHotkeysCard(model: model)
+            }
 
             let primaryRows = model.configFolders.filter(\.isPrimary)
             let customPrimary = primaryRows.filter(\.isCustom).count
