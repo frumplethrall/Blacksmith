@@ -643,14 +643,22 @@ internal struct BSRuntimesTab: View {
 
         // Discovered Runner Shelves (strictly from App Data Root)
         VStack(alignment: .leading, spacing: 10) {
-            Text(model.techDetails ? "INSTALLED WINE / RUNNER SHELVES (\(model.displayPath(model.shelvesDir)))" : "ACTIVE WINDOWS RUNNERS")
-                .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(BSTheme.textMuted)
+            HStack {
+                Text(model.techDetails ? "INSTALLED RUNNER SHELVES (\(model.displayPath(model.shelvesDir)))" : "ACTIVE RUNNERS (WINDOWS & NATIVE MACOS)")
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(BSTheme.textMuted)
+                Spacer()
+                if !model.hasNativeRunnerShelf {
+                    Button("+ Register Native macOS Runner") { model.ensureNativeRunnerShelf() }
+                        .buttonStyle(BSButtonStyle(kind: .secondary))
+                        .disabled(!model.canInstallLayers)
+                }
+            }
 
             if runnerShelves.isEmpty {
                 Text(model.techDetails
-                     ? "No runner Shelves installed yet (empty by default). Click 'Download & Install Wine 11.23 + FEX' or import BlacksmithWINE.app above to register shelf_wine1123."
-                     : "No Windows runners set up yet. Click 'Download & Install Wine 11.23 + FEX' above to build your first runner.")
+                     ? "No runner Shelves installed yet (empty by default). Register Native macOS Runner or install Wine 11.23 + FEX above."
+                     : "No runners set up yet. Register the Native macOS Runner or install Wine 11.23 + FEX above.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(BSTheme.textSecondary)
                     .padding(12)
@@ -693,6 +701,78 @@ internal struct BSRuntimesTab: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+        }
+        .padding(14)
+        .background(BSTheme.bgPanel)
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+
+        // Generic Shelf-Driven Executable Launcher (Windows .exe or Native macOS ARM64)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("DIRECT RUNTIME LAUNCHER")
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(BSTheme.sky)
+                    Text("Launch Executable with Runner")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(BSTheme.textPrimary)
+                }
+                Spacer()
+                if !runnerShelves.isEmpty {
+                    Picker("Runner", selection: Binding(
+                        get: { model.runnerLaunch.runnerId.isEmpty ? (runnerShelves.first?.id ?? "") : model.runnerLaunch.runnerId },
+                        set: { model.runnerLaunch.runnerId = $0 }
+                    )) {
+                        ForEach(runnerShelves) { rt in Text(rt.title).tag(rt.id) }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 260)
+                }
+            }
+            HStack(spacing: 8) {
+                Text(model.runnerLaunch.exePath.isEmpty
+                     ? "No executable selected (pick any native macOS binary or Windows .exe)"
+                     : model.displayPath(model.runnerLaunch.exePath))
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(model.runnerLaunch.exePath.isEmpty ? BSTheme.textMuted : BSTheme.textPrimary)
+                    .lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(BSTheme.bgCanvas)
+                    .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
+                Button("Choose…") { model.promptLaunchExecutablePanel() }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+            }
+            HStack(spacing: 8) {
+                TextField("Optional arguments (e.g. -window -width 1280 -height 720)…", text: $model.runnerLaunch.args)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(BSTheme.bgCanvas)
+                    .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
+                Button(model.runnerLaunch.busy ? "Running…" : "Launch") { model.launchExecutableWithRunner() }
+                    .buttonStyle(BSButtonStyle(kind: .primary))
+                    .disabled(model.runnerLaunch.busy || !model.canInstallLayers || runnerShelves.isEmpty || model.runnerLaunch.exePath.isEmpty)
+            }
+            if !model.runnerLaunch.status.isEmpty {
+                Text(model.redactHome(model.runnerLaunch.status))
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(BSTheme.ice)
+            }
+            if !model.runnerLaunch.log.isEmpty {
+                ScrollView {
+                    Text(model.redactHome(model.runnerLaunch.log))
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(BSTheme.textSecondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                }
+                .frame(minHeight: 80, maxHeight: 160)
+                .background(BSTheme.bgConsole)
+                .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
             }
         }
         .padding(14)
