@@ -594,9 +594,6 @@ internal struct BSRuntimesTab: View {
         .background(BSTheme.bgPanel)
         .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
-
-        // Dynamic Nibbler & Profiler HUD Hotkeys Card
-        BSHotkeysCard(model: model)
     }
 
     private func hookCard(title: String, desc: String, badge: String, tone: BSBadgeTone) -> some View {
