@@ -45,61 +45,17 @@ internal struct BSHotkeysCard: View {
                     .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.statusErrBorder, lineWidth: 1))
             }
 
-            VStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("BLACKSMITH HUD & NIBBLER")
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(BSTheme.textMuted)
                 ForEach(model.hotkeys) { row in
-                    let isRec = (model.recordingHotkeyId == row.hotkeyId)
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.label)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(BSTheme.textPrimary)
-                            if model.techDetails {
-                                Text("key=\(row.keyName)")
-                                    .font(.system(size: 10.5, design: .monospaced))
-                                    .foregroundStyle(BSTheme.textMuted)
-                            }
-                        }
-                        Spacer(minLength: 8)
-
-                        Text(isRec ? "Press shortcut (Esc to cancel)…" : row.display)
-                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(isRec ? BSTheme.iceBright : (row.isUnbound ? BSTheme.textMuted : BSTheme.sky))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .frame(minWidth: 120)
-                            .background(isRec ? BSTheme.bgRowSelected : BSTheme.bgMonoPill)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: BSTheme.radiusSm)
-                                    .stroke(isRec ? BSTheme.sky : BSTheme.borderPill, lineWidth: 1)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusSm))
-
-                        if isRec {
-                            Button("Cancel") {
-                                model.cancelHotkeyRecording()
-                            }
-                            .buttonStyle(BSButtonStyle(kind: .secondary))
-                        } else {
-                            Button("Record") {
-                                model.startRecordingHotkey(row.hotkeyId)
-                            }
-                            .buttonStyle(BSButtonStyle(kind: .primary))
-                        }
-
-                        Button("Unbind") {
-                            model.unbindHotkey(row.hotkeyId)
-                        }
-                        .buttonStyle(BSButtonStyle(kind: .secondary))
-                        .disabled(row.isUnbound || isRec)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(isRec ? BSTheme.bgElevated : BSTheme.bgCanvas)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: BSTheme.radiusMd)
-                            .stroke(isRec ? BSTheme.sky : BSTheme.borderDefault, lineWidth: 1)
+                    hotkeyRow(
+                        label: row.label, keyTag: row.keyName, display: row.display,
+                        isUnbound: row.isUnbound, isRec: model.recordingHotkeyId == row.hotkeyId,
+                        onRecord: { model.startRecordingHotkey(row.hotkeyId) },
+                        onUnbind: { model.unbindHotkey(row.hotkeyId) }
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
                 }
             }
 
@@ -116,5 +72,35 @@ internal struct BSHotkeysCard: View {
         .onDisappear {
             model.cancelHotkeyRecording()
         }
+    }
+
+    private func hotkeyRow(label: String, keyTag: String, display: String, isUnbound: Bool, isRec: Bool,
+                           onRecord: @escaping () -> Void, onUnbind: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(.system(size: 13, weight: .semibold)).foregroundStyle(BSTheme.textPrimary)
+                if model.techDetails {
+                    Text("key=\(keyTag)").font(.system(size: 10.5, design: .monospaced)).foregroundStyle(BSTheme.textMuted)
+                }
+            }
+            Spacer(minLength: 8)
+            Text(isRec ? "Press shortcut (Esc to cancel)…" : display)
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .foregroundStyle(isRec ? BSTheme.iceBright : (isUnbound ? BSTheme.textMuted : BSTheme.sky))
+                .padding(.horizontal, 10).padding(.vertical, 5).frame(minWidth: 120)
+                .background(isRec ? BSTheme.bgRowSelected : BSTheme.bgMonoPill)
+                .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(isRec ? BSTheme.sky : BSTheme.borderPill, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusSm))
+            if isRec {
+                Button("Cancel") { model.cancelHotkeyRecording() }.buttonStyle(BSButtonStyle(kind: .secondary))
+            } else {
+                Button("Record", action: onRecord).buttonStyle(BSButtonStyle(kind: .primary))
+            }
+            Button("Unbind", action: onUnbind).buttonStyle(BSButtonStyle(kind: .secondary)).disabled(isUnbound || isRec)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(isRec ? BSTheme.bgElevated : BSTheme.bgCanvas)
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(isRec ? BSTheme.sky : BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
     }
 }
