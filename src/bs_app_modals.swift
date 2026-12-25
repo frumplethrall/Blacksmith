@@ -6,47 +6,73 @@
  *   3. Export Sanitized Compatibility Report Snippet
  */
 import AVFAudio
+import BsAppC
 import SwiftUI
 
+private final class BSModRenderHandle: @unchecked Sendable {
+    let ptr: OpaquePointer
+    init(_ ptr: OpaquePointer) { self.ptr = ptr }
+}
+
 @MainActor
-internal final class BSAboutMidiPlayer {
-    private var player: AVMIDIPlayer? = nil
-    private var playGen: UInt64 = 0
+internal final class BSAboutModPlayer: ObservableObject {
+    @Published var isPlaying: Bool = false
+    @Published var volume: Float = 0.25
+    private var engine: AVAudioEngine? = nil
+    private var sourceNode: AVAudioSourceNode? = nil
+    private var handle: BSModRenderHandle? = nil
 
     func start() {
         stop()
-        guard let midiUrl = Bundle.main.url(forResource: "win-passport", withExtension: "mid") else {
+        guard let url = Bundle.main.url(forResource: "shipyard", withExtension: "mod"),
+              let raw = url.path.withCString({ bs_app_modplay_create_from_file($0, 44100) }),
+              let fmt = AVAudioFormat(standardFormatWithSampleRate: 44100.0, channels: 2) else { return }
+        bs_app_modplay_set_volume(raw, volume)
+        let h = BSModRenderHandle(raw)
+        let node = AVAudioSourceNode(format: fmt) { _, _, frameCount, audioBufferList -> OSStatus in
+            let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
+            guard abl.count >= 2,
+                  let lPtr = abl.first?.mData?.assumingMemoryBound(to: Float.self),
+                  let rPtr = abl.dropFirst().first?.mData?.assumingMemoryBound(to: Float.self) else { return noErr }
+            bs_app_modplay_render_stereo_f32(h.ptr, lPtr, rPtr, frameCount)
+            return noErr
+        }
+        let eng = AVAudioEngine()
+        eng.attach(node)
+        eng.connect(node, to: eng.mainMixerNode, format: fmt)
+        guard (try? eng.start()) != nil else {
+            eng.detach(node)
+            bs_app_modplay_destroy(h.ptr)
             return
         }
-        let dlsUrl = URL(fileURLWithPath: "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls")
-        let created: AVMIDIPlayer?
-        if let p = try? AVMIDIPlayer(contentsOf: midiUrl, soundBankURL: nil) {
-            created = p
+        handle = h; sourceNode = node; engine = eng; isPlaying = true
+    }
+
+    func togglePlay() {
+        if isPlaying {
+            engine?.pause()
+            isPlaying = false
+        } else if let eng = engine, (try? eng.start()) != nil {
+            isPlaying = true
         } else {
-            created = try? AVMIDIPlayer(contentsOf: midiUrl, soundBankURL: dlsUrl)
+            start()
         }
-        guard let p = created else { return }
-        p.prepareToPlay()
-        player = p
-        let gen = playGen
-        playLoop(gen: gen)
+    }
+
+    func setVolume(_ v: Float) {
+        let clamped = min(1.0, max(0.0, v))
+        volume = clamped
+        if let h = handle { bs_app_modplay_set_volume(h.ptr, clamped) }
     }
 
     func stop() {
-        playGen &+= 1
-        player?.stop()
-        player = nil
-    }
-
-    private func playLoop(gen: UInt64) {
-        guard playGen == gen, let p = player else { return }
-        p.currentPosition = 0
-        p.play { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self, self.playGen == gen else { return }
-                self.playLoop(gen: gen)
-            }
+        if let eng = engine {
+            eng.stop()
+            if let node = sourceNode { eng.detach(node) }
         }
+        engine = nil; sourceNode = nil
+        if let h = handle { bs_app_modplay_destroy(h.ptr); handle = nil }
+        isPlaying = false
     }
 }
 

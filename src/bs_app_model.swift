@@ -304,8 +304,8 @@ internal final class BSAppModel: ObservableObject {
     @Published var activeModal: BSModalSheet = .none {
         didSet {
             if oldValue == activeModal { return }
-            if activeModal == .about && !terminating { aboutMidi.start() }
-            else if oldValue == .about { aboutMidi.stop() }
+            if activeModal == .about && !terminating { aboutMod.start() }
+            else if oldValue == .about { aboutMod.stop() }
         }
     }
 
@@ -382,7 +382,7 @@ internal final class BSAppModel: ObservableObject {
     @Published var toastVisible: Bool = false
     @Published var undoCount: Int = 0
 
-    private let aboutMidi = BSAboutMidiPlayer()
+    internal let aboutMod = BSAboutModPlayer()
     private var undoStack: [BSUndoEntry] = []
     private var toastWorkItem: DispatchWorkItem? = nil
     internal var wineSetupProcess: Process? = nil
@@ -450,12 +450,12 @@ internal final class BSAppModel: ObservableObject {
     }
 
     func stopAboutMusic() {
-        aboutMidi.stop()
+        aboutMod.stop()
     }
 
     func markTerminating() {
         terminating = true
-        aboutMidi.stop()
+        aboutMod.stop()
         toastWorkItem?.cancel()
         cancelHotkeyRecording()
         cancelWineSetupIfRunning()
