@@ -19,16 +19,18 @@ Rather than shipping a monolithic bundle, `Blacksmith.app` remains a thin, signe
 ```mermaid
 flowchart TD
     ML["masterlist.json + Release blacksmith-source.json\n(HTTPS · SHA-256 · ABI Gen · Codesign)"]
-    APP["/Applications/Blacksmith.app\nControl Plane · Wine Patch Series · MIT FEX-Emu"]
+    APP["/Applications/Blacksmith.app\nControl Plane · MIT FEX-Emu"]
+    VIN["Blacksmith.vineyard\n(On-Demand LGPL-2.1 Wine Patches & Driver)"]
     DATA["~/Library/Application Support/Blacksmith/"]
     RT["Runtime/\nBlacksmith.forge Metal 4 Runtime"]
     PAT["Patrons/\nDrop-in *.patron Plugins"]
     SHV["Shelves/\nDeclarative & Local Runner Recipes"]
-    RUN["Runners/BlacksmithWINE.app\nUpstream Wine + Local Patches + MIT FEX"]
+    RUN["Runners/BlacksmithWINE.app\nUpstream Wine + Vineyard Patches + MIT FEX"]
     SDK["SDK/\nStandalone Blacksmith SDK"]
     STM["Steam.app + NotProton\nSteam Play Compatibility Tool"]
 
     ML -. "Version, ABI &\nDigest Verification" .-> APP
+    VIN -. "Fetched On Demand\nDuring Wine Setup" .-> RUN
     APP -->|"Atomic Provisioning & Updates"| DATA
     DATA --> RT
     DATA --> PAT
@@ -43,7 +45,7 @@ flowchart TD
 
 - **Verified Update Pipeline:** On launch and refresh, Blacksmith reconciles [`masterlist.json`](masterlist.json) against each repository's release `blacksmith-source.json`, validating version ordering, ABI generation, SHA-256 checksums, and Apple code signatures before staging updates atomically.
 - **Modular Runtime Composition:** Users control Patron load order, per-capability arbitration, declarative Shelves, hardware Temper presets, and Nibbler diagnostic archives (`.nibble`) from a single host interface without modifying application bundles.
-- **Local Upstream Provisioning:** Wine support downloads official upstream Wine from WineHQ, applies Blacksmith's Apple Silicon patch series locally, and pairs it with MIT-licensed FEX-Emu. Steam integration provisions unmodified upstream [NotProton](https://github.com/NotProtonNot/NotProton) on demand to register Blacksmith as a macOS Steam Play compatibility tool.
+- **Local Upstream Provisioning:** Wine support downloads official upstream Wine from WineHQ and [Blacksmith Vineyard](https://github.com/frumplethrall/Blacksmith.vineyard) (patches, `wineblacksmith` driver, and `lsteamclient` builders) on demand, applies the patch series locally, and pairs the resulting build with MIT-licensed FEX-Emu. Steam integration provisions unmodified upstream [NotProton](https://github.com/NotProtonNot/NotProton) on demand to register Blacksmith as a macOS Steam Play compatibility tool.
 - **Zero-Coupling Implementation:** All manifest, installer, update, and diagnostic logic lives in pure-C23 modules built on Bellows, fronted by a thin SwiftUI/AppKit shell linked dynamically against `@rpath/blacksmith.bsmith`.
 
 ---
