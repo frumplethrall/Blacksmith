@@ -577,6 +577,7 @@ extension BSAppModel {
 
         do {
             try proc.run()
+            activeModal = .wineInstallNotice
         } catch {
             pipe.fileHandleForReading.readabilityHandler = nil
             wineSetupProcess = nil
