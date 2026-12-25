@@ -218,12 +218,37 @@ extension BSAppModel {
 
     // MARK: - Gameplay Prerequisites & Installer Probe
 
+    var coreEngineReady: Bool { installerState.bundledRuntimeReady }
+    var canInstallWineStep: Bool { coreEngineReady }
+    var canInstallSteamStep: Bool { coreEngineReady && wineStatus.bridgeSynced }
+    var canInstallNotProtonStep: Bool { canInstallSteamStep && steamReady }
+    var canForceCompatStep: Bool { canInstallNotProtonStep && installerState.notprotonSteamHooked }
+    var canInstallLayers: Bool { coreEngineReady }
+
+    func requireEngineFirst(_ action: String) -> Bool {
+        if coreEngineReady { return true }
+        showToast("Install Blacksmith Engine first (Step 1 in 04 Runtimes) before you \(action).", canUndo: false)
+        return false
+    }
+
+    func requireStepOrder(_ allowed: Bool, message: String) -> Bool {
+        if allowed { return true }
+        showToast(message, canUndo: false)
+        return false
+    }
+
     var steamReady: Bool {
         installerState.steamAppFound && installerState.steamConfigFound
     }
 
     var gameplayPrereqsMet: Bool {
-        wineStatus.bridgeSynced && steamReady && installerState.notprotonSteamHooked && starterPatronsInstalled
+        coreEngineReady
+            && wineStatus.bridgeSynced
+            && steamReady
+            && installerState.notprotonSteamHooked
+            && installerState.steamDefaultIsBlacksmith
+            && starterPatronsInstalled
+            && starterShelvesInstalled
     }
 
     func refreshInstallerStatusImpl() {
@@ -297,6 +322,7 @@ extension BSAppModel {
     // MARK: - User Shelves Import / Remove
 
     func installShelfFromPath(_ path: String) {
+        guard requireEngineFirst("install a Shelf") else { return }
         guard let errBuf = appAllocZeroed(CChar.self, count: 256) else { return }
         defer { bs_mem_host_free(nil, errBuf) }
         let rc = appDataDir.withCString { adPtr in
@@ -315,6 +341,7 @@ extension BSAppModel {
     }
 
     func promptImportShelfPanel() {
+        guard requireEngineFirst("import a Shelf") else { return }
         let panel = NSOpenPanel()
         panel.title = "Import Blacksmith Shelf Folder (or shelf.conf)"
         panel.canChooseFiles = true
@@ -401,6 +428,7 @@ extension BSAppModel {
     }
 
     func installCastFromPath(_ path: String) {
+        guard requireEngineFirst("install a Cast") else { return }
         guard let errBuf = appAllocZeroed(CChar.self, count: 256) else { return }
         defer { bs_mem_host_free(nil, errBuf) }
         let rc = appDataDir.withCString { adPtr in
@@ -418,6 +446,7 @@ extension BSAppModel {
     }
 
     func promptImportCastPanel() {
+        guard requireEngineFirst("import a Cast") else { return }
         let panel = NSOpenPanel()
         panel.title = "Import Blacksmith Cast (.bsmith)"
         panel.canChooseFiles = true
@@ -505,6 +534,8 @@ extension BSAppModel {
 
     func startUpstreamWineSetup() {
         if wineSetupBusy || terminating { return }
+        refreshInstallerStatus()
+        guard requireEngineFirst("install Wine 11.23 + FEX") else { return }
         reloadWineStatus()
         guard wineStatus.patchesStagedInApp && wineStatus.fexStagedInApp else {
             let msg = "Blacksmith.app is missing wine-setup script or MIT FEX binaries."
@@ -599,6 +630,7 @@ extension BSAppModel {
 
     func installXcodeCommandLineTools() {
         if terminating { return }
+        guard requireEngineFirst("install Xcode Command Line Tools") else { return }
         reloadWineStatus()
         if wineStatus.clangReady {
             showToast("Xcode Command Line Tools are already installed", canUndo: false)
@@ -668,6 +700,7 @@ extension BSAppModel {
 
     func startWineDepsInstall() {
         if wineSetupBusy || terminating { return }
+        guard requireEngineFirst("install Wine dependencies") else { return }
         reloadWineStatus()
         guard wineStatus.patchesStagedInApp else {
             wineSetupStatus = "Blacksmith.app is missing wine-setup/bs_setup_wine.py."
@@ -684,6 +717,7 @@ extension BSAppModel {
 
     func installHomebrewInTerminal() {
         if terminating { return }
+        guard requireEngineFirst("install Homebrew") else { return }
         let cmdPath = "\(cacheDir)/install_homebrew.command"
         let script = "#!/bin/sh\necho '=== Installing Homebrew for Blacksmith Wine Dependencies ==='\n/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"\necho ''\necho 'Homebrew installation finished. Return to Blacksmith and click Rescan.'\n"
         _ = cacheDir.withCString { bs_os_mkdir_p($0) }
@@ -697,6 +731,7 @@ extension BSAppModel {
 
     func startLlvmMingwInstall() {
         if wineSetupBusy || terminating { return }
+        guard requireEngineFirst("install LLVM-MinGW") else { return }
         reloadWineStatus()
         guard wineStatus.patchesStagedInApp else {
             let msg = "Blacksmith.app is missing wine-setup/bs_setup_wine.py."
@@ -874,6 +909,7 @@ extension BSAppModel {
     func startNotProtonDownload(openAfter: Bool = true) {
         if notprotonSetup.busy || terminating { return }
         refreshInstallerStatus()
+        guard requireStepOrder(canInstallNotProtonStep, message: "Complete Step 1 (Engine), Step 2 (Wine), and Step 3 (Steam) before setting up NotProton.") else { return }
         guard installerState.notprotonSetupReady else {
             let msg = "Blacksmith.app is missing notproton-setup/bs_setup_notproton.py."
             notprotonSetup.status = msg
@@ -965,6 +1001,7 @@ extension BSAppModel {
 
     func importWineAppFromPath(_ path: String) {
         if wineSetupBusy || terminating { return }
+        guard requireEngineFirst("import BlacksmithWINE.app") else { return }
         let adDir = appDataDir
         let saPath = selfAppPath
         wineSetupBusy = true
@@ -1004,6 +1041,7 @@ extension BSAppModel {
     }
 
     func promptImportWineAppPanel() {
+        guard requireEngineFirst("import BlacksmithWINE.app") else { return }
         let panel = NSOpenPanel()
         panel.title = "Import Existing BlacksmithWINE.app Runner"
         panel.canChooseFiles = true
@@ -1017,6 +1055,7 @@ extension BSAppModel {
 
     func reapplyWineBridge() {
         if wineSetupBusy || terminating { return }
+        guard requireEngineFirst("sync the Wine bridge") else { return }
         let adDir = appDataDir
         let saPath = selfAppPath
         wineSetupBusy = true

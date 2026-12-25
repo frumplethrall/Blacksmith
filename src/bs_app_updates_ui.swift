@@ -84,14 +84,17 @@ internal extension BSAppModel {
     }
 
     func openNextSetupStep() {
-        if !installerState.bundledRuntimeReady
+        if !coreEngineReady
             || !wineStatus.bridgeSynced
             || !steamReady
             || !installerState.notprotonSteamHooked
+            || !installerState.steamDefaultIsBlacksmith
         {
             activeTab = .runtimes
         } else if !starterPatronsInstalled {
             activeTab = .catalog
+        } else if !starterShelvesInstalled {
+            activeTab = .shelves
         } else {
             activeTab = .runtimes
         }
@@ -136,14 +139,18 @@ internal extension BSAppModel {
                 || !starterPatronsInstalled
         case .runtimes:
             return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_RUNTIMES)) != 0
-                || !installerState.bundledRuntimeReady
+                || !coreEngineReady
                 || !wineStatus.bridgeSynced
+                || !steamReady
+                || !installerState.notprotonSteamHooked
+                || !installerState.steamDefaultIsBlacksmith
         case .shelves:
             return hasShelvesMasterlistUpdateAlert || !starterShelvesInstalled
         case .stores:
             return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_STORES)) != 0
                 || !steamReady
                 || !installerState.notprotonSteamHooked
+                || !installerState.steamDefaultIsBlacksmith
         case .logs:
             return false
         case .config:
@@ -272,6 +279,9 @@ internal extension BSAppModel {
             return
         }
         if !activeInstallKey.isEmpty { return }
+        if item.kind == BS_APP_UPD_PATRON || item.kind == BS_APP_UPD_SHELF || item.kind == BS_APP_UPD_CAST {
+            guard requireEngineFirst("install \(item.name)") else { return }
+        }
         activeInstallKey = item.uniqueKey
         let ad = appDataDir
         let sa = selfAppPath
@@ -345,6 +355,7 @@ internal extension BSAppModel {
 
     func installRecommendedFirstPatrons() {
         if !activeInstallKey.isEmpty { return }
+        guard requireEngineFirst("install Starter Patrons") else { return }
         let missing = starterPatronsMissing
         if missing.isEmpty {
             let msg = "All \(starterPatronSpecs.count) recommended first Patrons are already installed."
@@ -411,6 +422,7 @@ internal extension BSAppModel {
 
     func installAllShelvesAndCasts() {
         if !activeInstallKey.isEmpty { return }
+        guard requireEngineFirst("install Shelves & Casts") else { return }
         let pending = shelvesMasterlistPendingItems
         if pending.isEmpty {
             showToast("All official Shelves & Casts are already up to date.", canUndo: false)
@@ -493,6 +505,7 @@ internal extension BSAppModel {
 
     func installRecommendedShelves() {
         if !activeInstallKey.isEmpty { return }
+        guard requireEngineFirst("install Starter Shelves") else { return }
         let missing = starterShelvesMissing
         if missing.isEmpty {
             let msg = "All \(starterShelfSpecs.count) recommended starter Shelves are already installed."

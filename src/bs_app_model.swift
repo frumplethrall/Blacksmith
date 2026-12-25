@@ -549,13 +549,12 @@ internal final class BSAppModel: ObservableObject {
 
     // MARK: - Installer & Steam Compatibility Tool
 
-    func refreshInstallerStatus() {
-        refreshInstallerStatusImpl()
-    }
+    func refreshInstallerStatus() { refreshInstallerStatusImpl() }
 
     func requestInstallBlacksmith() {
         if installerBusy { return }
         refreshInstallerStatus()
+        guard requireStepOrder(canForceCompatStep, message: "Complete Steps 1–4 (Engine, Wine, Steam, and NotProton) before setting Blacksmith as Steam's default.") else { return }
         if installerState.steamRunning {
             let alert = NSAlert()
             alert.messageText = "Steam Is Currently Running"
@@ -823,6 +822,7 @@ internal final class BSAppModel: ObservableObject {
     }
 
     func importPatronFromPath(_ path: String) {
+        guard requireEngineFirst("import a Patron") else { return }
         guard let errBuf = appAllocZeroed(CChar.self, count: 256) else { return }
         defer { bs_mem_host_free(nil, errBuf) }
         let rc = path.withCString { bs_app_patrons_import(patronsMgr, $0, errBuf, 256) }
@@ -837,17 +837,12 @@ internal final class BSAppModel: ObservableObject {
     }
 
     func promptImportPatronPanel() {
+        guard requireEngineFirst("import a Patron") else { return }
         let panel = NSOpenPanel()
         panel.title = "Import Blacksmith Patron(s) (.patron / .bsmith)"
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.treatsFilePackagesAsDirectories = false
-        if panel.runModal() == .OK {
-            for url in panel.urls {
-                importPatronFromPath(url.path)
-            }
-        }
+        panel.canChooseFiles = true; panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true; panel.treatsFilePackagesAsDirectories = false
+        if panel.runModal() == .OK { for url in panel.urls { importPatronFromPath(url.path) } }
     }
 
     func removeSelectedPatron() {
