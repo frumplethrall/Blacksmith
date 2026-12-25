@@ -616,6 +616,10 @@ internal struct BSShelvesTab: View {
             }
         }
 
+        if model.shelves.isEmpty || !model.starterShelvesStatus.isEmpty {
+            BSRecommendedFirstShelvesCard(model: model)
+        }
+
         if !model.shelves.isEmpty {
             VStack(spacing: 8) {
                 ForEach(model.shelves) { s in

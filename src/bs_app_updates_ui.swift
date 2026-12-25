@@ -975,3 +975,66 @@ internal struct BSRecommendedFirstPatronsCard: View {
         .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
     }
 }
+
+internal struct BSRecommendedFirstShelvesCard: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        let total = model.starterShelfSpecs.count
+        let done = model.starterShelvesInstalledCount
+        let busy = (model.activeInstallKey == "starter-shelves")
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                if model.shelves.isEmpty { BSYellowAlertBadge() }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("RECOMMENDED FIRST SHELVES")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(model.shelves.isEmpty ? BSTheme.statusWarn : BSTheme.sky)
+                    Text("Runtime & Storefront Starter Shelves")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(BSTheme.textPrimary)
+                }
+                Spacer()
+                BSStatusBadge(
+                    text: model.starterShelvesInstalled ? "READY (\(done)/\(total))" : "\(done)/\(total) INSTALLED",
+                    tone: model.starterShelvesInstalled ? .ok : .warn
+                )
+            }
+            Text(model.techDetails
+                 ? "Install shelf_mono (Wine-Mono 11.3.0) and shelf_steam (Steamworks Bridge) from frumplethrall/Blacksmith.shelves into \(model.displayPath(model.shelvesDir))."
+                 : "No Shelves are installed yet. Add Wine-Mono (.NET) and the Steamworks Bridge in one click so Windows launchers, C# games, and Steam features work smoothly right out of the box.")
+                .font(.system(size: 12))
+                .foregroundStyle(BSTheme.textSecondary)
+            HStack(spacing: 6) {
+                ForEach(model.starterShelfSpecs) { spec in
+                    let installed = model.isStarterShelfInstalled(spec.id)
+                    BSStatusBadge(
+                        text: installed ? "✓ \(spec.label.uppercased())" : "○ \(spec.label.uppercased())",
+                        tone: installed ? .ok : .warn
+                    )
+                }
+            }
+            if !model.starterShelvesStatus.isEmpty {
+                Text(model.redactHome(model.starterShelvesStatus))
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(BSTheme.ice)
+            }
+            HStack(spacing: 8) {
+                Button(busy ? "Installing Recommended Shelves…" : "Install Recommended Shelves") {
+                    model.installRecommendedShelves()
+                }
+                .buttonStyle(BSButtonStyle(kind: model.starterShelvesInstalled ? .secondary : .primary))
+                .disabled(!model.activeInstallKey.isEmpty || model.starterShelvesInstalled)
+                Button("Browse Masterlist…") { model.openShelvesMasterlistModal() }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+            }
+        }
+        .padding(14)
+        .background(BSTheme.bgPanel)
+        .overlay(alignment: .leading) {
+            Rectangle().fill(model.starterShelvesInstalled ? BSTheme.statusOk : (model.shelves.isEmpty ? BSTheme.statusWarn : BSTheme.sky)).frame(width: 3)
+        }
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(model.shelves.isEmpty ? BSTheme.statusWarn.opacity(0.6) : BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+    }
+}
