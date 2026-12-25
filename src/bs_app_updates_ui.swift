@@ -726,6 +726,9 @@ internal struct BSCoreRuntimeUpdateCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
+                    Text(installed ? "STEP 1 · ENGINE READY" : "STEP 1 · INSTALL THIS FIRST")
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(installed ? BSTheme.statusOk : BSTheme.statusWarn)
                     HStack(spacing: 8) {
                         if updAvail || !installed { BSYellowAlertBadge() }
                         Text(model.techDetails ? "Blacksmith Forge Core Runtime (Metal 4 + Wine Ingress)" : "Blacksmith Engine (Metal 4 Core)")
@@ -735,13 +738,13 @@ internal struct BSCoreRuntimeUpdateCard: View {
                             BSMonoPill(text: "v\(c.installedVer)")
                         }
                         BSStatusBadge(
-                            text: updAvail ? "UPDATE v\(core?.remoteVer ?? "")" : (installed ? "INSTALLED" : "NOT INSTALLED"),
+                            text: updAvail ? "UPDATE v\(core?.remoteVer ?? "")" : (installed ? "INSTALLED" : "REQUIRED FIRST"),
                             tone: updAvail ? .warn : (installed ? .ok : .warn)
                         )
                     }
                     Text(model.techDetails
-                         ? "Managed inside \(model.displayPath(model.forgeDir)) from frumplethrall/Blacksmith.forge. Updating Core atomically replaces Forge Runtime and automatically re-syncs BlacksmithWINE.app when installed."
-                         : "The core engine that turns Windows graphics into native Metal 4 on your Mac. Updates swap in cleanly and re-sync Wine automatically.")
+                         ? "Install first inside \(model.displayPath(model.forgeDir)) from frumplethrall/Blacksmith.forge. Required before Wine, Steam/NotProton, Patrons, or Shelves."
+                         : "Install this first — the core Metal 4 engine must be in place before Wine, Steam, NotProton, Patrons, or Shelves so nothing gets overwritten.")
                         .font(.system(size: 12))
                         .foregroundStyle(BSTheme.textSecondary)
                 }

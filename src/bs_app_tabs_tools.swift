@@ -342,14 +342,18 @@ internal struct BSRuntimesTab: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
+                    Text(model.wineStatus.bridgeSynced ? "STEP 2 · WINE READY" : (model.canInstallWineStep ? "STEP 2 · INSTALL NEXT" : "STEP 2 · LOCKED UNTIL STEP 1 (ENGINE)"))
+                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        .foregroundStyle(model.wineStatus.bridgeSynced ? BSTheme.statusOk : (model.canInstallWineStep ? BSTheme.sky : BSTheme.textMuted))
                     HStack(spacing: 8) {
                         Text(model.techDetails ? "Upstream Wine 11.23 + MIT FEX-Emu 2611.1" : "Windows Runner (Wine 11.23 + FEX)")
                             .font(.system(size: 14.5, weight: .bold))
                             .foregroundStyle(BSTheme.textPrimary)
                         BSStatusBadge(
-                            text: model.wineStatus.bridgeSynced ? "READY"
-                                : (model.wineStatus.wineInstalled ? "BRIDGE SYNC NEEDED" : "NOT INSTALLED"),
-                            tone: model.wineStatus.bridgeSynced ? .ok : .warn
+                            text: !model.canInstallWineStep ? "LOCKED · ENGINE FIRST"
+                                : (model.wineStatus.bridgeSynced ? "READY"
+                                   : (model.wineStatus.wineInstalled ? "BRIDGE SYNC NEEDED" : "NOT INSTALLED")),
+                            tone: !model.canInstallWineStep ? .muted : (model.wineStatus.bridgeSynced ? .ok : .warn)
                         )
                     }
                     Text(model.techDetails
@@ -367,7 +371,7 @@ internal struct BSRuntimesTab: View {
                     tone: model.wineStatus.fexStagedInApp ? .ok : .warn
                 )
                 BSStatusBadge(
-                    text: model.wineStatus.patchesStagedInApp ? "✓ WINE 11.23 PATCHES" : "! PATCHES MISSING",
+                    text: model.wineStatus.patchesStagedInApp ? "✓ VINEYARD SETUP READY" : "! SETUP SCRIPT MISSING",
                     tone: model.wineStatus.patchesStagedInApp ? .ok : .warn
                 )
                 BSStatusBadge(
@@ -392,7 +396,11 @@ internal struct BSRuntimesTab: View {
                 }
             }
 
-            if !model.wineStatus.clangReady {
+            if !model.canInstallWineStep {
+                Text("Install Step 1 (Blacksmith Engine) above first to unlock Wine 11.23 + FEX setup.")
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(BSTheme.statusWarn)
+            } else if !model.wineStatus.clangReady {
                 Text("Step 1: Click 'Install Xcode CLT' below to open Apple's installer, then click Rescan (or drop an existing BlacksmithWINE.app below).")
                     .font(.system(size: 11.5, design: .monospaced))
                     .foregroundStyle(BSTheme.statusWarn)
@@ -428,7 +436,7 @@ internal struct BSRuntimesTab: View {
                         model.installXcodeCommandLineTools()
                     }
                     .buttonStyle(BSButtonStyle(kind: .primary))
-                    .disabled(model.wineSetupBusy)
+                    .disabled(!model.canInstallWineStep || model.wineSetupBusy)
                 }
 
                 if !model.wineStatus.wineDepsReady || !model.wineStatus.mediaLibsReady {
@@ -437,13 +445,13 @@ internal struct BSRuntimesTab: View {
                             model.installHomebrewInTerminal()
                         }
                         .buttonStyle(BSButtonStyle(kind: model.wineStatus.clangReady ? .primary : .secondary))
-                        .disabled(model.wineSetupBusy)
+                        .disabled(!model.canInstallWineStep || model.wineSetupBusy)
                     } else {
                         Button(model.wineStatus.wineDepsReady ? "Install Wine Media Codecs" : "Install Wine Dependencies") {
                             model.startWineDepsInstall()
                         }
                         .buttonStyle(BSButtonStyle(kind: (model.wineStatus.clangReady && !model.wineStatus.wineDepsReady) ? .primary : .secondary))
-                        .disabled(model.wineSetupBusy || !model.wineStatus.patchesStagedInApp)
+                        .disabled(!model.canInstallWineStep || model.wineSetupBusy || !model.wineStatus.patchesStagedInApp)
                     }
                 }
 
@@ -452,7 +460,7 @@ internal struct BSRuntimesTab: View {
                         model.startLlvmMingwInstall()
                     }
                     .buttonStyle(BSButtonStyle(kind: model.wineStatus.clangReady ? .secondary : .secondary))
-                    .disabled(model.wineSetupBusy || !model.wineStatus.patchesStagedInApp)
+                    .disabled(!model.canInstallWineStep || model.wineSetupBusy || !model.wineStatus.patchesStagedInApp)
                 }
 
                 if model.wineSetupBusy {
@@ -464,22 +472,22 @@ internal struct BSRuntimesTab: View {
                            : "Download & Install Wine 11.23 + FEX") {
                         model.startUpstreamWineSetup()
                     }
-                    .buttonStyle(BSButtonStyle(kind: (model.wineStatus.clangReady && (model.wineStatus.wineDepsReady || model.wineStatus.brewReady)) ? .primary : .secondary))
-                    .disabled(!(model.wineStatus.patchesStagedInApp && model.wineStatus.fexStagedInApp && model.wineStatus.clangReady && (model.wineStatus.wineDepsReady || model.wineStatus.brewReady)))
+                    .buttonStyle(BSButtonStyle(kind: (model.canInstallWineStep && model.wineStatus.clangReady && (model.wineStatus.wineDepsReady || model.wineStatus.brewReady)) ? .primary : .secondary))
+                    .disabled(!model.canInstallWineStep || !(model.wineStatus.patchesStagedInApp && model.wineStatus.fexStagedInApp && model.wineStatus.clangReady && (model.wineStatus.wineDepsReady || model.wineStatus.brewReady)))
                 }
 
                 Button("Import BlacksmithWINE.app…") {
                     model.promptImportWineAppPanel()
                 }
                 .buttonStyle(BSButtonStyle(kind: .secondary))
-                .disabled(model.wineSetupBusy)
+                .disabled(!model.canInstallWineStep || model.wineSetupBusy)
 
                 if model.wineStatus.wineInstalled {
                     Button("Re-Apply Bridge & Shelf") {
                         model.reapplyWineBridge()
                     }
                     .buttonStyle(BSButtonStyle(kind: .secondary))
-                    .disabled(model.wineSetupBusy)
+                    .disabled(!model.canInstallWineStep || model.wineSetupBusy)
                 }
             }
 
