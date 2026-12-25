@@ -13,6 +13,91 @@ import BsAppC
 import Dispatch
 import Foundation
 
+internal enum BSWineSetupOutcome: Equatable { case idle, running, succeeded, failed }
+
+internal struct BSWineSetupProgress: Equatable {
+    var fraction: Double = 0.0
+    var stageLabel: String = ""
+    var outcome: BSWineSetupOutcome = .idle
+    var terminalExpanded: Bool = false
+    private var fullBuildMode: Bool = false
+    private var inConfigure: Bool = false
+    private var inCompile: Bool = false
+    private var compileLines: Int = 0
+    private var subLines: Int = 0
+
+    private static let stageTable: [(marker: String, fraction: Double, label: String)] = [
+        ("[0/6] All Wine Homebrew", 0.06, "Build dependencies already ready"),
+        ("[0/6] Installing missing Wine dependencies", 0.06, "Installing Homebrew build dependencies…"),
+        ("[0/5] Downloading official mstorsjo/llvm-mingw", 0.10, "Downloading LLVM-MinGW toolchain…"),
+        ("[0/5] Extracting ", 0.15, "Extracting LLVM-MinGW toolchain…"),
+        ("[1/6] Using cached upstream Wine", 0.18, "Using cached Wine 11.23 source"),
+        ("[1/6] Downloading upstream Wine", 0.16, "Downloading upstream Wine 11.23…"),
+        ("[1b/6] Downloading Blacksmith Vineyard", 0.20, "Downloading Blacksmith Vineyard patches…"),
+        ("[2/6] Extracting upstream Wine", 0.23, "Extracting Wine 11.23 & applying patches…"),
+        ("[3/6] Configuring and compiling Wine", 0.30, "Configuring Wine 11.23 build…"),
+        ("[4/6] Building BlacksmithWINE", 0.86, "Building 32-bit Steamworks bridge…"),
+        ("[5/6] Packaging ", 0.92, "Packaging BlacksmithWINE.app + MIT FEX…"),
+        ("[6/6] Applying Blacksmith bridge", 0.96, "Syncing Blacksmith bridge & runner Shelf…"),
+        ("DONE: ", 1.0, "Complete")
+    ]
+
+    var percentText: String { "\(Int((fraction * 100.0).rounded()))%" }
+
+    var etaHint: String {
+        switch outcome {
+        case .idle: return ""
+        case .succeeded: return "Done"
+        case .failed: return "Stopped — logs expanded below"
+        case .running:
+            if !fullBuildMode { return "Working…" }
+            if fraction >= 0.92 { return "Finishing up…" }
+            let mins = max(1, Int(((1.0 - fraction) * 5.0) + 0.99))
+            return "~\(mins) min left (rough estimate)"
+        }
+    }
+
+    mutating func begin(label: String, fullBuild: Bool) {
+        self = BSWineSetupProgress(fraction: 0.03, stageLabel: label, outcome: .running, fullBuildMode: fullBuild)
+    }
+
+    mutating func finish(succeeded: Bool, label: String) {
+        outcome = succeeded ? .succeeded : .failed
+        stageLabel = label
+        if succeeded { fraction = 1.0 } else { terminalExpanded = true }
+    }
+
+    mutating func reset() { self = BSWineSetupProgress() }
+
+    mutating func ingestLogChunk(_ chunk: String) {
+        guard outcome == .running else { return }
+        for raw in chunk.split(separator: "\n", omittingEmptySubsequences: true) { ingestLine(String(raw)) }
+    }
+
+    private mutating func ingestLine(_ line: String) {
+        for entry in Self.stageTable where line.contains(entry.marker) {
+            fraction = max(fraction, entry.fraction); stageLabel = entry.label
+            inConfigure = entry.marker.hasPrefix("[3/6]")
+            if entry.marker.hasPrefix("[4/6]") || entry.marker.hasPrefix("[5/6]") || entry.marker.hasPrefix("[6/6]") { inCompile = false }
+            return
+        }
+        if let r = line.range(of: "patch ["), let end = line[r.upperBound...].firstIndex(of: "]") {
+            let parts = line[r.upperBound..<end].split(separator: "/")
+            if parts.count == 2, let idx = Double(parts[0]), let total = Double(parts[1]), total > 0 {
+                fraction = max(fraction, 0.23 + 0.06 * min(1.0, idx / total))
+                stageLabel = "Applying Vineyard patch \(Int(idx))/\(Int(total))…"; return
+            }
+        }
+        if line.contains("+ make -j") {
+            inConfigure = false; inCompile = true; fraction = max(fraction, 0.38)
+            stageLabel = "Compiling Wine 11.23 (heavy CPU)…"; return
+        }
+        if inCompile { compileLines += 1; fraction = max(fraction, 0.38 + 0.47 * (Double(compileLines) / Double(compileLines + 900))) }
+        else if inConfigure { subLines += 1; fraction = max(fraction, 0.30 + 0.08 * (Double(subLines) / Double(subLines + 220))) }
+        else if !fullBuildMode { subLines += 1; fraction = max(fraction, 0.08 + 0.82 * (Double(subLines) / Double(subLines + 45))) }
+    }
+}
+
 internal struct BSInstallerState {
     var appInApplications: Bool = false
     var runningFromApplications: Bool = false
@@ -410,6 +495,7 @@ extension BSAppModel {
 
     private func appendWineSetupLog(_ chunk: String) {
         guard !chunk.isEmpty else { return }
+        wineSetupProgress.ingestLogChunk(chunk)
         wineSetupLog += redactHome(chunk)
         if wineSetupLog.count > 48000 {
             let trimStart = wineSetupLog.index(wineSetupLog.endIndex, offsetBy: -36000)
@@ -432,6 +518,7 @@ extension BSAppModel {
         let mingwBin = wineStatus.llvmMingwBin
 
         wineSetupBusy = true
+        wineSetupProgress.begin(label: "Starting Wine 11.23 + FEX setup…", fullBuild: true)
         wineSetupLog = "Starting upstream Wine 11.23 download, patch & build with bundled MIT FEX-Emu 2611.1…\n"
         wineSetupStatus = "Downloading & building upstream Wine 11.23 from dl.winehq.org…"
 
@@ -476,10 +563,12 @@ extension BSAppModel {
                 self.refreshInstallerStatus()
                 if code == 0 && reason == .exit {
                     let okMsg = "Installed upstream Wine 11.23 + MIT FEX 2611.1 & registered shelf_wine1123."
+                    self.wineSetupProgress.finish(succeeded: true, label: "Wine 11.23 + FEX installed!")
                     self.wineSetupStatus = okMsg
                     self.showToast(okMsg, canUndo: false)
                 } else {
                     let failMsg = "Wine 11.23 setup stopped (exit \(code)). Review log below."
+                    self.wineSetupProgress.finish(succeeded: false, label: "Setup stopped (exit \(code))")
                     self.wineSetupStatus = failMsg
                     self.showToast(failMsg, canUndo: false)
                 }
@@ -493,6 +582,7 @@ extension BSAppModel {
             wineSetupProcess = nil
             wineSetupBusy = false
             let msg = redactHome("Failed to launch bs_setup_wine.py: \(error.localizedDescription)")
+            wineSetupProgress.finish(succeeded: false, label: "Failed to launch Wine setup")
             wineSetupStatus = msg
             appendWineSetupLog("[ERROR] \(msg)\n")
             showToast(msg, canUndo: false)
@@ -532,6 +622,7 @@ extension BSAppModel {
 
     private func launchWineScript(args: [String], startLog: String, startStatus: String, okMsg: String, failLabel: String) {
         wineSetupBusy = true
+        wineSetupProgress.begin(label: startStatus, fullBuild: false)
         wineSetupLog = startLog
         wineSetupStatus = startStatus
         let proc = Process()
@@ -562,12 +653,14 @@ extension BSAppModel {
                 if !tail.isEmpty { self.appendWineSetupLog(tail) }
                 self.reloadWineStatus()
                 let msg = ok ? okMsg : "\(failLabel) stopped (exit \(finished.terminationStatus)). Review log below."
+                self.wineSetupProgress.finish(succeeded: ok, label: ok ? okMsg : "\(failLabel) stopped")
                 self.wineSetupStatus = msg; self.showToast(msg, canUndo: false)
             }
         }
         do { try proc.run() } catch {
             pipe.fileHandleForReading.readabilityHandler = nil; wineSetupProcess = nil; wineSetupBusy = false
             let msg = redactHome("Failed to launch \(failLabel): \(error.localizedDescription)")
+            wineSetupProgress.finish(succeeded: false, label: "Failed to launch \(failLabel)")
             wineSetupStatus = msg; appendWineSetupLog("[ERROR] \(msg)\n"); showToast(msg, canUndo: false)
         }
     }
@@ -615,6 +708,7 @@ extension BSAppModel {
         let adDir = appDataDir
 
         wineSetupBusy = true
+        wineSetupProgress.begin(label: "Downloading LLVM-MinGW toolchain…", fullBuild: false)
         wineSetupLog = "Downloading official mstorsjo/llvm-mingw (macOS universal) into Blacksmith Cache…\n"
         wineSetupStatus = "Downloading & extracting official mstorsjo/llvm-mingw…"
 
@@ -653,10 +747,12 @@ extension BSAppModel {
                 self.reloadWineStatus()
                 if code == 0 && reason == .exit {
                     let okMsg = "Installed official mstorsjo/llvm-mingw toolchain."
+                    self.wineSetupProgress.finish(succeeded: true, label: "LLVM-MinGW installed!")
                     self.wineSetupStatus = okMsg
                     self.showToast(okMsg, canUndo: false)
                 } else {
                     let failMsg = "LLVM-MinGW install stopped (exit \(code)). Review log below."
+                    self.wineSetupProgress.finish(succeeded: false, label: "LLVM-MinGW install stopped")
                     self.wineSetupStatus = failMsg
                     self.showToast(failMsg, canUndo: false)
                 }
@@ -670,6 +766,7 @@ extension BSAppModel {
             wineSetupProcess = nil
             wineSetupBusy = false
             let msg = redactHome("Failed to launch LLVM-MinGW installer: \(error.localizedDescription)")
+            wineSetupProgress.finish(succeeded: false, label: "Failed to launch LLVM-MinGW installer")
             wineSetupStatus = msg
             appendWineSetupLog("[ERROR] \(msg)\n")
             showToast(msg, canUndo: false)

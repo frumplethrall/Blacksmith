@@ -325,7 +325,6 @@ internal final class BSAppModel: ObservableObject {
     @Published var installerMessage: String = ""
     @Published var pendingInstallAfterSteamQuit: Bool = false
     @Published var pendingUninstallAfterSteamQuit: Bool = false
-
     @Published var patrons: [BSPatronRow] = []
     @Published var conflicts: [BSPatronConflict] = []
     @Published var selectedPatronStem: String? = nil
@@ -340,6 +339,7 @@ internal final class BSAppModel: ObservableObject {
     @Published var wineSetupBusy: Bool = false
     @Published var wineSetupLog: String = ""
     @Published var wineSetupStatus: String = ""
+    @Published var wineSetupProgress = BSWineSetupProgress()
     @Published var notprotonSetup = BSNotProtonSetupState()
     @Published var hotkeys: [BSHotkeyRow] = []
     @Published var patronHotkeyGroups: [BSPatronHotkeyGroup] = []
