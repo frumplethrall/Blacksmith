@@ -8,7 +8,7 @@
     "id": "blacksmith",
     "name": "Blacksmith Desktop App",
     "repo": "frumplethrall/Blacksmith",
-    "version": "0.1.11.1",
+    "version": "0.1.11.2",
     "min_sdk_version": "0.4.5.0",
     "source_url": "https://raw.githubusercontent.com/frumplethrall/Blacksmith/main/blacksmith-source.json",
     "release_manifest_url": "https://github.com/frumplethrall/Blacksmith/releases/latest/download/blacksmith-source.json"
