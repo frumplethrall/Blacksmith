@@ -198,6 +198,14 @@ int main(void) {
           file_contains(shf_w, "id = shelf_wine1123") &&
           file_contains(shf_w, "Runners/BlacksmithWINE.app/Contents/SharedSupport/CrossOver"),
           "L4 Wine probe + invalid reject + import + MIT FEX/bridge overlay + shelf_wine1123 exact");
+    int deps_consistent = (wst.bison_ready && wst.pkgconf_ready && wst.wine_libs_ready)
+                              ? (wst.missing_wine_deps[0] == '\0')
+                              : (wst.missing_wine_deps[0] != '\0');
+    int brew_consistent = wst.brew_ready ? (wst.brew_bin[0] != '\0') : (wst.brew_bin[0] == '\0');
+    CHECK(deps_consistent && brew_consistent,
+          "L4b Wine build/runtime dep probe consistent (brew=%d bison=%d pkgconf=%d libs=%d media=%d missing='%s')",
+          wst.brew_ready, wst.bison_ready, wst.pkgconf_ready,
+          wst.wine_libs_ready, wst.media_libs_ready, wst.missing_wine_deps);
 
     /* L5: Switching active default runner Shelf toggles default=1/0 across runner Shelves */
     char alt_dir[448], alt_conf[512];
