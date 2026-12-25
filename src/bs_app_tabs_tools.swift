@@ -193,6 +193,51 @@ internal struct BSPatronsCatalogTab: View {
 
 // MARK: - TAB 04: RUNTIMES & HOOKS
 
+private struct BSWineSetupTerminalDrawer: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("WINE 11.23 LIVE TERMINAL")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(BSTheme.textMuted)
+                Spacer()
+                Button("Copy Log") {
+                    model.copyToClipboard(model.wineSetupLog, toast: "Copied Wine setup log")
+                }
+                .buttonStyle(BSButtonStyle(kind: .secondary))
+                if !model.wineSetupBusy {
+                    Button("Clear") {
+                        model.wineSetupLog = ""
+                        model.wineSetupProgress.reset()
+                    }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+                }
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(model.wineSetupLog)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(Color(red: 0xC7 / 255.0, green: 0xDC / 255.0, blue: 0xFA / 255.0))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Color.clear.frame(height: 1).id("wine-log-bottom")
+                    }
+                    .padding(10)
+                }
+                .onChange(of: model.wineSetupLog) { _, _ in
+                    if model.wineSetupBusy { proxy.scrollTo("wine-log-bottom", anchor: .bottom) }
+                }
+            }
+            .frame(minHeight: 140, maxHeight: 240)
+            .background(BSTheme.bgConsole)
+            .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
+        }
+    }
+}
+
 internal struct BSRuntimesTab: View {
     @ObservedObject var model: BSAppModel
     @State private var wineDropTargeted: Bool = false
@@ -398,33 +443,7 @@ internal struct BSRuntimesTab: View {
             }
 
             if model.wineSetupBusy || !model.wineSetupLog.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("WINE 11.23 SETUP LOG")
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(BSTheme.textMuted)
-                        Spacer()
-                        Button("Copy Log") {
-                            model.copyToClipboard(model.wineSetupLog, toast: "Copied Wine setup log")
-                        }
-                        .buttonStyle(BSButtonStyle(kind: .secondary))
-                        if !model.wineSetupBusy {
-                            Button("Clear") { model.wineSetupLog = "" }
-                                .buttonStyle(BSButtonStyle(kind: .secondary))
-                        }
-                    }
-                    ScrollView {
-                        Text(model.wineSetupLog)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(Color(red: 0xC7 / 255.0, green: 0xDC / 255.0, blue: 0xFA / 255.0))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                    }
-                    .frame(minHeight: 120, maxHeight: 220)
-                    .background(BSTheme.bgConsole)
-                    .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
-                }
+                BSWineSetupTerminalDrawer(model: model)
             }
         }
         .padding(14)
