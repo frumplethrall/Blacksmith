@@ -477,7 +477,9 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
         window.minSize = NSSize(width: 940, height: 620)
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = BSTheme.nsBgCanvas
-        window.contentView = NSHostingView(rootView: BSWorkspaceRootView(model: model))
+        let hostingView = NSHostingView(rootView: BSWorkspaceRootView(model: model))
+        hostingView.sizingOptions = []
+        window.contentView = hostingView
         let originX = round(visible.midX - window.frame.width * 0.5)
         let originY = round(visible.midY - window.frame.height * 0.5)
         window.setFrameOrigin(NSPoint(x: originX, y: originY))

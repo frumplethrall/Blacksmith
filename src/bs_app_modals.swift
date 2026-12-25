@@ -109,6 +109,7 @@ internal struct BSModalOverlayHost: View {
                 EmptyView()
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -544,11 +545,11 @@ private struct BSWineInstallNoticeModal: View {
                 Text("Hey, sorry about this. This progress bar should give you a rough estimate of how long this process takes.")
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(BSTheme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Text("Apologies, but your machine is gonna be on fire for about 5 minutes while we download then compile WINE and its dependencies. It's making WINE in the background and will use heavy CPU. You never have to do this again unless we update the WINE version. You can click the arrow on the side to watch the terminal, if you want to see text moving at lightspeed — or in case it breaks. Which it shouldn't. But just in case it does, the logs are right there.")
                     .font(.system(size: 13))
                     .foregroundStyle(BSTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(16)
             HStack {
@@ -562,7 +563,7 @@ private struct BSWineInstallNoticeModal: View {
             .background(BSTheme.bgCommand)
             .overlay(alignment: .top) { Rectangle().fill(BSTheme.borderDefault).frame(height: 1) }
         }
-        .frame(maxWidth: 500)
+        .frame(width: 500)
         .background(BSTheme.bgPanel)
         .overlay(alignment: .top) { Rectangle().fill(BSTheme.statusWarn).frame(height: 2) }
         .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderPill, lineWidth: 1))
