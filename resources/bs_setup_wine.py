@@ -21,9 +21,10 @@ import tempfile
 from pathlib import Path
 
 WINE_VERSION = "11.23"
+VINEYARD_VERSION = "11.23.1"
 WINE_UPSTREAM_URL = f"https://dl.winehq.org/wine/source/11.x/wine-{WINE_VERSION}.tar.xz"
 WINE_TARBALL_NAME = f"wine-{WINE_VERSION}.tar.xz"
-VINEYARD_TARBALL_NAME = f"Blacksmith-Vineyard-{WINE_VERSION}.tar.gz"
+VINEYARD_TARBALL_NAME = f"Blacksmith-Vineyard-{VINEYARD_VERSION}.tar.gz"
 VINEYARD_URL = (
     f"https://github.com/frumplethrall/Blacksmith.vineyard/releases/latest/download/"
     f"{VINEYARD_TARBALL_NAME}"
@@ -229,7 +230,7 @@ def ensure_vineyard_bundle(work_root: Path, dst_dir: Path, explicit_dir: Path | 
         return src_dir
     tarball = explicit_tarball or (work_root / VINEYARD_TARBALL_NAME)
     if not tarball.is_file():
-        log(f"[1b/6] Downloading Blacksmith Vineyard ({WINE_VERSION}) from {VINEYARD_URL}...")
+        log(f"[1b/6] Downloading Blacksmith Vineyard ({VINEYARD_VERSION}) from {VINEYARD_URL}...")
         tmp_tb = tarball.with_suffix(".gz.part")
         run_step(["curl", "-fL", "--progress-bar", "-o", str(tmp_tb), VINEYARD_URL])
         tmp_tb.replace(tarball)
@@ -323,7 +324,7 @@ def apply_bridge_and_shelf(app_data: Path, runtime_bin: Path, fex_dir: Path, win
         "id = shelf_wine1123\n"
         "title = Wine 11.23 + FEX-Emu 2611.1 (BlacksmithWINE)\n"
         "family = wine\n"
-        "version = 11.23\n"
+        f"version = {VINEYARD_VERSION}\n"
         "kind = runner\n"
         "default = 1\n"
         "abi = x86,x64,guest_window\n"
