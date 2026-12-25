@@ -1,32 +1,75 @@
 diff --git a/loader/main.c b/loader/main.c
-index ca55eb1..73bf188 100644
 --- a/loader/main.c
 +++ b/loader/main.c
-@@ -50,6 +50,9 @@
+@@ -22,6 +22,7 @@
+ 
+ #include <fcntl.h>
+ #include <pthread.h>
++#include <stdint.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -50,18 +51,30 @@
   * section is used to reserve the low 8GB of address space.
   *
   * On ARM64, PAGEZERO is used to reserve the low 8GB of address space.
 + *
-+ * In the guest window build (macOS ARM64 without the cross-architecture entitlement) macOS keeps
-+ * the low 4GB for itself, so nothing is listed here: ntdll reserves the 32-bit guest window on its own.
++ * In the guest window build (macOS ARM64 without the cross-architecture entitlement)
++ * __PAGEZERO stays at 4GB (0x100000000) and ntdll reserves the 32-bit guest window
++ * at 512GB on its own. A 1.5GB zero-fill WINE_RESERVE segment right after __DATA
++ * claims [0x10000c000+slide, 0x16000c000+slide) before dyld/libmalloc initialize,
++ * keeping [0x140000000, 0x160000000) free for non-relocatable x64 PEs while leaving
++ * ~430MB+ headroom below SHARED_REGION_BASE_ARM64 (0x180000000).
   */
  #ifdef __x86_64__
  __asm__(".zerofill WINE_RESERVE,WINE_RESERVE");
-@@ -60,7 +63,7 @@ static struct wine_preload_info preload_info[] =
+ static char __wine_reserve[0x1fffff000] __attribute__((section("WINE_RESERVE, WINE_RESERVE")));
++#elif defined(__aarch64__)
++__asm__(".zerofill WINE_RESERVE,WINE_RESERVE");
++static char __wine_reserve[0x60000000] __attribute__((section("WINE_RESERVE, WINE_RESERVE")));
+ #endif
+ 
+ static struct wine_preload_info preload_info[] =
  {
  #ifdef __x86_64__
      { __wine_reserve,  sizeof(__wine_reserve)  }, /*         0x1000 -    0x200000000: low 8GB */
 -#else
 +#elif !defined(__aarch64__)
      { (void *)0x1000, 0 },                        /*         0x1000 - end of PAGEZERO */
++#else
++    { 0, 0 },                                     /* filled in init_reserved_areas() (64KB-aligned) */
  #endif
      { 0, 0 }                                      /* end of list */
-@@ -72,7 +75,7 @@ static void init_reserved_areas(void)
+ };
+@@ -70,6 +83,23 @@
+ 
+ static void init_reserved_areas(void)
  {
++#ifdef __aarch64__
++    /* Trim WINE_RESERVE inward to 64KB (Wine granularity_mask) boundaries because
++     * ARM64 segment addresses and ASLR slides are 16KB-aligned, while ntdll's
++     * set_mem_area_state() asserts 64KB alignment on both addr and size. */
++    uintptr_t raw_start = (uintptr_t)__wine_reserve;
++    uintptr_t raw_end   = raw_start + sizeof(__wine_reserve);
++    uintptr_t start     = (raw_start + 0xffff) & ~(uintptr_t)0xffff;
++    uintptr_t end       = raw_end & ~(uintptr_t)0xffff;
++
++    if (mmap( (void *)raw_start, sizeof(__wine_reserve), PROT_NONE,
++              MAP_FIXED | MAP_NORESERVE | MAP_PRIVATE | MAP_ANON, -1, 0 ) != MAP_FAILED &&
++        end > start)
++    {
++        wine_main_preload_info[0].addr = (void *)start;
++        wine_main_preload_info[0].size = end - start;
++    }
++#else
      int i;
  
--#ifndef __x86_64__
-+#if !defined(__x86_64__) && !defined(__aarch64__)
-     Dl_info dli;
-     /* Fill in the size of PAGEZERO */
-     if (dladdr( __func__, &dli ))
+ #ifndef __x86_64__
+@@ -90,6 +120,7 @@
+         mmap(wine_main_preload_info[i].addr, wine_main_preload_info[i].size, PROT_NONE,
+              MAP_FIXED | MAP_NORESERVE | MAP_PRIVATE | MAP_ANON, -1, 0);
+     }
++#endif
+ }
+ 
+ #else

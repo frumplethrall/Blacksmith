@@ -1,0 +1,12 @@
+diff --git a/dlls/ntdll/signal_arm64ec.c b/dlls/ntdll/signal_arm64ec.c
+index e848d4e..f607c2b 100644
+--- a/dlls/ntdll/signal_arm64ec.c
++++ b/dlls/ntdll/signal_arm64ec.c
+@@ -1448,6 +1448,7 @@ BOOLEAN WINAPI RtlIsEcCode( ULONG_PTR ptr )
+ {
+     const UINT64 *map = (const UINT64 *)NtCurrentTeb()->Peb->EcCodeBitMap;
+     ULONG_PTR page = ptr / page_size;
++    if (!map || ptr >= (ULONG_PTR)0x7fffffff0000) return FALSE;
+     return (map[page / 64] >> (page & 63)) & 1;
+ }
+ 

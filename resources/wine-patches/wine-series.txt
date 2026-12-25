@@ -61,3 +61,4 @@ wine-11.23-darwin-msync.patch
 wine-11.23-wined3d-adapter-gl-cleanup.patch
 wine-11.23-ntdll-lfh-partial-reclaim.patch
 wine-11.23-x18-8-inline-dispatcher-teb.patch
+wine-11.23-arm64ec-is-ec-code-bounds.patch
