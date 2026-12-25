@@ -1,11 +1,12 @@
 # Blacksmith (`frumplethrall/Blacksmith`)
 
+[![Latest Release](https://img.shields.io/github/v/release/frumplethrall/Blacksmith?display_name=tag&label=Release)](https://github.com/frumplethrall/Blacksmith/releases/latest)
+
 **Blacksmith** is the native macOS desktop control plane and canonical distribution registry for the Blacksmith Apple Silicon Metal 4 ecosystem.
 
 Rather than shipping a monolithic bundle, `Blacksmith.app` remains a thin, signed macOS application that provisions, verifies, configures, and updates every runtime layer independently inside `~/Library/Application Support/Blacksmith/`. This repository also hosts the authoritative [`masterlist.json`](masterlist.json), which anchors release discovery, ABI compatibility, and cryptographic integrity checks across the core runtime, SDK, Patrons, and Shelves.
 
-- **Version:** `0.1.10.0` (4-part `M.A.F.P` versioning, `BS_ABI_GEN = 4`)
-- **Platform:** Apple Silicon macOS (`arm64`, Metal 4)
+- **Platform:** Apple Silicon macOS (Metal 4)
 - **Dependency Boundary:** Built strictly against an installed [Blacksmith SDK](https://github.com/frumplethrall/Blacksmith.sdk) with zero source dependency on `Blacksmith.forge`
 - **Upstream Isolation:** Releases bundle zero LGPL-2.1 Wine binaries and zero GPL-3.0 NotProton binaries; upstream runtimes are fetched directly from their official releases during user-initiated provisioning
 
@@ -18,12 +19,12 @@ Rather than shipping a monolithic bundle, `Blacksmith.app` remains a thin, signe
 ```mermaid
 flowchart TD
     ML["masterlist.json + Release blacksmith-source.json\n(HTTPS · SHA-256 · ABI Gen · Codesign)"]
-    APP["/Applications/Blacksmith.app\nControl Plane · Wine 11.23 Patch Series · MIT FEX-Emu"]
+    APP["/Applications/Blacksmith.app\nControl Plane · Wine Patch Series · MIT FEX-Emu"]
     DATA["~/Library/Application Support/Blacksmith/"]
     RT["Runtime/\nBlacksmith.forge Metal 4 Runtime"]
     PAT["Patrons/\nDrop-in *.patron Plugins"]
-    SHV["Shelves/\nDeclarative & Local Runner Recipes (shelf_mono · shelf_steam · shelf_wine1123)"]
-    RUN["Runners/BlacksmithWINE.app\nUpstream Wine 11.23 + Local Patches + MIT FEX"]
+    SHV["Shelves/\nDeclarative & Local Runner Recipes"]
+    RUN["Runners/BlacksmithWINE.app\nUpstream Wine + Local Patches + MIT FEX"]
     SDK["SDK/\nStandalone Blacksmith SDK"]
     STM["Steam.app + NotProton\nSteam Play Compatibility Tool"]
 
@@ -42,7 +43,7 @@ flowchart TD
 
 - **Verified Update Pipeline:** On launch and refresh, Blacksmith reconciles [`masterlist.json`](masterlist.json) against each repository's release `blacksmith-source.json`, validating version ordering, ABI generation, SHA-256 checksums, and Apple code signatures before staging updates atomically.
 - **Modular Runtime Composition:** Users control Patron load order, per-capability arbitration, declarative Shelves, hardware Temper presets, and Nibbler diagnostic archives (`.nibble`) from a single host interface without modifying application bundles.
-- **Local Upstream Provisioning:** Wine support downloads official upstream Wine `11.23` from WineHQ, applies Blacksmith's arm64/WoW64 patch series locally, and pairs it with MIT-licensed FEX-Emu. Steam integration provisions unmodified upstream [NotProton](https://github.com/NotProtonNot/NotProton) on demand to register Blacksmith as a macOS Steam Play compatibility tool.
+- **Local Upstream Provisioning:** Wine support downloads official upstream Wine from WineHQ, applies Blacksmith's Apple Silicon patch series locally, and pairs it with MIT-licensed FEX-Emu. Steam integration provisions unmodified upstream [NotProton](https://github.com/NotProtonNot/NotProton) on demand to register Blacksmith as a macOS Steam Play compatibility tool.
 - **Zero-Coupling Implementation:** All manifest, installer, update, and diagnostic logic lives in pure-C23 modules built on Bellows, fronted by a thin SwiftUI/AppKit shell linked dynamically against `@rpath/blacksmith.bsmith`.
 
 ---
@@ -67,5 +68,5 @@ make dist-thin  # Package thin distributable DMG (zero Wine/NotProton bundled)
 
 - **Blacksmith Desktop App (`frumplethrall/Blacksmith`):** [MIT License](LICENSE).
 - **Blacksmith Forge Engine (`frumplethrall/Blacksmith.forge`):** [PolyForm Strict License 1.0.0](https://github.com/frumplethrall/Blacksmith.forge/blob/main/LICENSE) (source-available — open to inspect and run for personal and noncommercial use; redistribution or commercial use requires author permission).
-- **FEX-Emu 2611.1:** MIT License (`resources/FEX_MIT_LICENSE.txt`).
-- **Wine 11.23 (LGPL-2.1) & NotProton (GPL-3.0):** Never bundled in Blacksmith releases; fetched unmodified from official upstream releases upon user installation.
+- **FEX-Emu:** MIT License (`resources/FEX_MIT_LICENSE.txt`).
+- **Wine (LGPL-2.1) & NotProton (GPL-3.0):** Never bundled in Blacksmith releases; fetched unmodified from official upstream releases upon user installation.
