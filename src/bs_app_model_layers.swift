@@ -89,6 +89,28 @@ internal struct BSHotkeyRow: Identifiable, Equatable {
     var isUnbound: Bool { keycode == UInt16(BS_WINDOW_KEYCODE_UNBOUND) }
 }
 
+internal struct BSPatronHotkeyRow: Identifiable, Equatable {
+    var id: String { "\(patronStem).\(actionId)" }
+    let patronStem: String
+    let actionId: String
+    let label: String
+    let display: String
+    let keycode: UInt16
+    let modifiers: UInt16
+    let defaultKeycode: UInt16
+    let defaultModifiers: UInt16
+    var isUnbound: Bool { keycode == UInt16(BS_WINDOW_KEYCODE_UNBOUND) }
+}
+
+internal struct BSPatronHotkeyGroup: Identifiable, Equatable {
+    var id: String { patronStem }
+    let patronStem: String
+    let patronTitle: String
+    let patronVersion: String
+    let enabled: Bool
+    var rows: [BSPatronHotkeyRow]
+}
+
 extension BSAppModel {
 
     // MARK: - Single-Source Home Path Display & Redaction
@@ -980,6 +1002,72 @@ extension BSAppModel {
             }
         }
         hotkeys = rows
+    }
+
+    internal func formatHotkeyDisplay(_ bind: bs_window_hotkey_bind_t) -> String {
+        var b = bind
+        guard let buf = appAllocZeroed(CChar.self, count: 64) else { return "Unbound" }
+        defer { bs_mem_host_free(nil, buf) }
+        _ = bs_shopkeep_hotkeys_format_display(&b, buf, 64)
+        return String(cString: buf)
+    }
+
+    func reloadPatronHotkeys() {
+        var overrides: [String: bs_window_hotkey_bind_t] = [:]
+        if let ovrPtr = appAllocZeroed(bs_window_patron_hotkey_table_t.self) {
+            defer { bs_mem_host_free(nil, ovrPtr) }
+            let rc = hotkeysConfPath.withCString { bs_shopkeep_hotkeys_load_patron_file($0, ovrPtr) }
+            if rc == BS_HOTKEYS_OK,
+               let eOff = MemoryLayout<bs_window_patron_hotkey_table_t>.offset(of: \.entries) {
+                let stOff = MemoryLayout<bs_patron_hotkey_entry_t>.offset(of: \.patron_stem) ?? 0
+                let acOff = MemoryLayout<bs_patron_hotkey_entry_t>.offset(of: \.action_id) ?? 0
+                let bdOff = MemoryLayout<bs_patron_hotkey_entry_t>.offset(of: \.bind) ?? 0
+                let stride = MemoryLayout<bs_patron_hotkey_entry_t>.stride
+                let rawBase = UnsafeRawPointer(ovrPtr).advanced(by: eOff)
+                let cnt = Int(min(ovrPtr.pointee.count, UInt32(BS_PATRON_HOTKEY_TABLE_MAX)))
+                for i in 0..<cnt {
+                    let ep = rawBase.advanced(by: i * stride)
+                    let st = appReadBoundedCString(ep, offset: stOff, maxLen: Int(BS_PATRON_HOTKEY_STEM_MAX))
+                    let ac = appReadBoundedCString(ep, offset: acOff, maxLen: Int(BS_PATRON_HOTKEY_ACTION_MAX))
+                    overrides["\(st).\(ac)"] = ep.load(fromByteOffset: bdOff, as: bs_window_hotkey_bind_t.self)
+                }
+            }
+        }
+        guard let specPtr = appAllocZeroed(bs_patron_hotkey_spec_t.self) else { patronHotkeyGroups = []; return }
+        defer { bs_mem_host_free(nil, specPtr) }
+        guard let itemsOff = MemoryLayout<bs_patron_hotkey_spec_t>.offset(of: \.items) else { patronHotkeyGroups = []; return }
+        let acOff = MemoryLayout<bs_patron_hotkey_decl_t>.offset(of: \.action_id) ?? 0
+        let lbOff = MemoryLayout<bs_patron_hotkey_decl_t>.offset(of: \.label) ?? 0
+        let dfOff = MemoryLayout<bs_patron_hotkey_decl_t>.offset(of: \.default_bind) ?? 0
+        let stride = MemoryLayout<bs_patron_hotkey_decl_t>.stride
+        var groups: [BSPatronHotkeyGroup] = []
+        for p in patrons where !p.fullPath.isEmpty {
+            let rc = p.fullPath.withCString { bs_shopkeep_patron_inspect_hotkeys($0, specPtr) }
+            if rc != BS_PATRON_MANIFEST_OK || specPtr.pointee.count == 0 { continue }
+            let cnt = Int(min(specPtr.pointee.count, UInt32(BS_PATRON_HOTKEY_MAX_PER)))
+            let rawItems = UnsafeRawPointer(specPtr).advanced(by: itemsOff)
+            let stemLow = p.stem.lowercased()
+            var rows: [BSPatronHotkeyRow] = []
+            for i in 0..<cnt {
+                let dp = rawItems.advanced(by: i * stride)
+                let act = appReadBoundedCString(dp, offset: acOff, maxLen: Int(BS_PATRON_HOTKEY_ACTION_MAX))
+                let lbl = appReadBoundedCString(dp, offset: lbOff, maxLen: Int(BS_PATRON_HOTKEY_LABEL_MAX))
+                let defB = dp.load(fromByteOffset: dfOff, as: bs_window_hotkey_bind_t.self)
+                let curB = overrides["\(stemLow).\(act)"] ?? defB
+                rows.append(BSPatronHotkeyRow(
+                    patronStem: stemLow, actionId: act, label: lbl, display: formatHotkeyDisplay(curB),
+                    keycode: curB.keycode, modifiers: curB.modifiers,
+                    defaultKeycode: defB.keycode, defaultModifiers: defB.modifiers
+                ))
+            }
+            if !rows.isEmpty {
+                groups.append(BSPatronHotkeyGroup(
+                    patronStem: stemLow, patronTitle: p.displayName, patronVersion: p.version,
+                    enabled: p.enabled, rows: rows
+                ))
+            }
+        }
+        patronHotkeyGroups = groups
     }
 
     func reloadHotkeys() {
