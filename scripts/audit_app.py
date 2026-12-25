@@ -366,8 +366,6 @@ def main():
         "Contents/Resources/updates/bs_masterlist.py",
         "Contents/Resources/updates/masterlist.json",
         "Contents/Resources/wine-setup/bs_setup_wine.py",
-        "Contents/Resources/wine-setup/bs_build_lsteamclient.py",
-        "Contents/Resources/wine-setup/bs_lsteamclient_patches.py",
         "Contents/Resources/notproton-setup/bs_setup_notproton.py",
     ):
         fp = os.path.join(args.app, req_always)
@@ -400,7 +398,6 @@ def main():
 
     for script_rel in (
         "Contents/Resources/wine-setup/bs_setup_wine.py",
-        "Contents/Resources/wine-setup/bs_build_lsteamclient.py",
         "Contents/Resources/notproton-setup/bs_setup_notproton.py",
         "Contents/Resources/updates/bs_masterlist.py",
     ):
@@ -410,24 +407,22 @@ def main():
             if st_res.returncode != 0:
                 errs.append(f"{script_rel} --self-test failed: {st_res.stderr.strip() or st_res.stdout.strip()}")
 
-    pdir = os.path.join(args.app, "Contents/Resources/wine-setup/patches")
-    series_f = os.path.join(pdir, "wine-series.txt")
-    if not os.path.isfile(series_f):
-        errs.append("missing staged wine-setup/patches/wine-series.txt")
-    else:
-        pnames = [
-            ln.strip()
-            for ln in open(series_f, encoding="utf-8").read().splitlines()
-            if ln.strip() and not ln.strip().startswith("#")
-        ]
-        if not pnames:
-            errs.append("staged wine-setup/patches/wine-series.txt is empty")
-        for pname in pnames:
-            pf = os.path.join(pdir, pname)
-            if not os.path.isfile(pf):
-                errs.append(f"missing staged Wine patch listed in wine-series.txt: {pname}")
-            else:
-                errs.extend(verify_unified_patch_text(f"wine-setup/patches/{pname}", open(pf, encoding="utf-8", errors="replace").read()))
+    # Enforce zero bundled LGPL Wine patches, packagers, lsteamclient builders, or wineblacksmith drivers
+    for forbidden_rel in (
+        "Contents/Resources/wine-setup/patches",
+        "Contents/Resources/wine-setup/bs_build_lsteamclient.py",
+        "Contents/Resources/wine-setup/bs_lsteamclient_patches.py",
+        "Contents/Resources/wine-setup/package_blacksmith_wine_app.py",
+    ):
+        if os.path.exists(os.path.join(args.app, forbidden_rel)):
+            errs.append(f"Blacksmith.app must not bundle LGPL Vineyard payload {forbidden_rel}")
+    for forbidden_glob in ("**/*.patch", "**/wineblacksmith.*"):
+        hits = glob.glob(os.path.join(args.app, "Contents/Resources", forbidden_glob), recursive=True)
+        if hits:
+            errs.append(f"Blacksmith.app must not bundle LGPL Wine files ({forbidden_glob}): {hits[:3]}")
+    for forbidden_repo in ("resources/wine-patches", "resources/bs_build_lsteamclient.py", "resources/bs_lsteamclient_patches.py"):
+        if os.path.exists(forbidden_repo):
+            errs.append(f"BlacksmithApp repo must not carry LGPL Vineyard files ({forbidden_repo})")
 
     if args.expect_runtime:
         for req in (
@@ -437,7 +432,6 @@ def main():
             "Contents/Resources/runtime/bin/blacksmith_icd.json",
             "Contents/Resources/runtime/bin/blacksmith_vk_khronos.bsmith",
             "Contents/Resources/runtime/bin/bs_display_seed",
-            "Contents/Resources/runtime/bin/drv/aarch64-unix/wineblacksmith.so",
             "Contents/Resources/runtime/steam-tool/run",
         ):
             fp = os.path.join(args.app, req)
