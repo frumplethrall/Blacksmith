@@ -3,7 +3,7 @@
  * Enterprise SwiftUI views for Tabs 03–07:
  *   03 PATRONS   — Local .patron drag-and-drop import, installed overview, Masterlist popup button
  *   04 RUNTIMES  — Real Runner Shelves scanned from shelf.conf + live Steam/Metal 4 hooks
- *   05 SHELVES   — Real declarative Shelves discovered on disk
+ *   05 SHELVES   — Real declarative Shelves & Casts discovered on disk, Masterlist popup button
  *   06 STORES    — Live Steam connector (config.vdf) + planned storefront Shelves
  *   07 LOGS/CACHE — Real .nibble archive reader (via blacksmith.bsmith) & per-game cache purge
  */
@@ -642,6 +642,13 @@ internal struct BSShelvesTab: View {
     var body: some View {
         BSSectionHeader(kicker: "Declarative App Data Layers", title: "Shelves (\(model.shelves.count)) & Casts (\(model.casts.count))") {
             HStack(spacing: 8) {
+                BSMasterlistButton(
+                    title: "Masterlist",
+                    hasAlert: model.hasShelvesMasterlistUpdateAlert,
+                    helpText: model.shelvesMasterlistUpdateCount > 0
+                        ? "\(model.shelvesMasterlistUpdateCount) Shelf/Cast update\(model.shelvesMasterlistUpdateCount == 1 ? "" : "s") available in the Official Masterlist"
+                        : "Browse & install official Shelves and Casts from the Masterlist"
+                ) { model.openShelvesMasterlistModal() }
                 Button("Rescan") {
                     model.reloadShelves()
                     model.reloadCasts()
@@ -657,9 +664,6 @@ internal struct BSShelvesTab: View {
                 .buttonStyle(BSButtonStyle(kind: .primary))
             }
         }
-
-        // Official GitHub Shelves & Casts Catalog
-        BSMasterlistShelvesAndCastsSection(model: model)
 
         // Shelves Drag-and-Drop Drop Zone
         VStack(spacing: 6) {
@@ -699,14 +703,23 @@ internal struct BSShelvesTab: View {
         }
 
         if model.shelves.isEmpty {
-            Text("No Shelves installed yet in \(model.displayPath(model.shelvesDir)). Drag a Shelf folder above, click + Import Shelf…, or install Wine 11.23 + FEX in 04 Runtimes.")
-                .font(.system(size: 12.5))
-                .foregroundStyle(BSTheme.textSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(20)
-                .background(BSTheme.bgPanel)
-                .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+            VStack(spacing: 10) {
+                Text("No Shelves installed yet in \(model.displayPath(model.shelvesDir)). Open the Masterlist, drag a Shelf folder below, click + Import Shelf…, or install Wine 11.23 + FEX in 04 Runtimes.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(BSTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+                BSMasterlistButton(
+                    title: "Browse Shelves & Casts Masterlist…",
+                    hasAlert: model.hasShelvesMasterlistUpdateAlert,
+                    helpText: "Open the Official Shelves & Casts Masterlist",
+                    kind: .primary
+                ) { model.openShelvesMasterlistModal() }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(20)
+            .background(BSTheme.bgPanel)
+            .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
         } else {
             VStack(spacing: 8) {
                 ForEach(model.shelves) { s in

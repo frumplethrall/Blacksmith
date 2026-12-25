@@ -777,25 +777,8 @@ internal struct BSMasterlistShelvesAndCastsSection: View {
     @ObservedObject var model: BSAppModel
 
     var body: some View {
-        let catalog = model.masterlistShelves + model.masterlistCasts
+        let catalog = model.masterlistShelvesAndCasts
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("OFFICIAL SHELVES & CASTS CATALOG (GITHUB RELEASES)")
-                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(BSTheme.sky)
-                    Text("One-Click Install & Update into App Support")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(BSTheme.textPrimary)
-                }
-                Spacer()
-                Button(model.updatesChecking ? "Checking…" : "↻ Check Updates") {
-                    model.checkUpdatesAsync(silent: false)
-                }
-                .buttonStyle(BSButtonStyle(kind: .secondary))
-                .disabled(model.updatesChecking)
-            }
-
             if catalog.isEmpty {
                 Text(model.updatesChecking ? "Checking official Shelves & Casts…" : "Click 'Check Updates' to fetch official Shelves & Casts from GitHub Releases.")
                     .font(.system(size: 12))
@@ -827,7 +810,7 @@ internal struct BSMasterlistShelvesAndCastsSection: View {
                             model.installUpdateItem(item)
                         }
                         .buttonStyle(BSButtonStyle(kind: (item.updateAvailable || !item.installed) ? .primary : .secondary))
-                        .disabled(!model.activeInstallKey.isEmpty)
+                        .disabled(!model.activeInstallKey.isEmpty || !item.compatible)
                     }
                     .padding(12)
                     .background(BSTheme.bgCanvas)
@@ -836,10 +819,6 @@ internal struct BSMasterlistShelvesAndCastsSection: View {
                 }
             }
         }
-        .padding(14)
-        .background(BSTheme.bgPanel)
-        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
     }
 }
 
