@@ -98,6 +98,16 @@ internal struct BSWineSetupProgress: Equatable {
     }
 }
 
+internal struct BSAutoSetupState: Equatable {
+    var running: Bool = false
+    var completed: Bool = false
+    var waitingOnUser: Bool = false
+    var currentStep: Int = 0
+    var status: String = ""
+    var launchedSteps: Set<Int> = []
+    var launchedSubTags: Set<String> = []
+}
+
 internal struct BSInstallerState {
     var appInApplications: Bool = false
     var runningFromApplications: Bool = false
@@ -235,6 +245,83 @@ extension BSAppModel {
         if allowed { return true }
         showToast(message, canUndo: false)
         return false
+    }
+
+    func startAutoSetup() {
+        guard !terminating else { return }
+        if autoSetup.running { return }
+        refreshInstallerStatus(); reloadWineStatus()
+        autoSetup = BSAutoSetupState(running: true, status: "Starting automatic setup in order (Steps 1–7)…")
+        autoSetupTimer?.invalidate()
+        autoSetupTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.advanceAutoSetupTick() }
+        }
+        advanceAutoSetupTick()
+    }
+
+    func stopAutoSetup(message: String? = "Automatic setup stopped.") {
+        autoSetupTimer?.invalidate()
+        autoSetupTimer = nil
+        autoSetup.running = false
+        autoSetup.waitingOnUser = false
+        if let msg = message { autoSetup.status = msg; showToast(msg, canUndo: false) }
+    }
+
+    private func runAutoStep(_ step: Int, label: String, failMsg: String, launch: () -> Void) {
+        autoSetup.currentStep = step; autoSetup.waitingOnUser = false
+        if autoSetup.launchedSteps.contains(step) { stopAutoSetup(message: failMsg); return }
+        autoSetup.launchedSteps.insert(step); autoSetup.status = label; launch()
+    }
+
+    private func waitAutoStep(_ step: Int, tag: String, label: String, prompt: () -> Void) {
+        autoSetup.currentStep = step; autoSetup.waitingOnUser = true; autoSetup.status = label
+        if !autoSetup.launchedSubTags.contains(tag) { autoSetup.launchedSubTags.insert(tag); prompt() }
+    }
+
+    private func advanceAutoSetupTick() {
+        guard autoSetup.running, !terminating else { stopAutoSetup(message: nil); return }
+        if autoSetup.waitingOnUser { refreshInstallerStatus(); reloadWineStatus() }
+        if !activeInstallKey.isEmpty || wineSetupBusy || notprotonSetup.busy || installerBusy || pendingInstallAfterSteamQuit || updatesChecking {
+            if wineSetupBusy && !wineSetupProgress.stageLabel.isEmpty {
+                autoSetup.status = "Step 2/7: \(wineSetupProgress.stageLabel) (\(wineSetupProgress.percentText))"
+            }
+            return
+        }
+        if !coreEngineReady {
+            if let core = coreRuntimeUpdateItem {
+                runAutoStep(1, label: "Step 1/7: Installing Blacksmith Engine v\(core.remoteVer)…", failMsg: "Auto-Setup paused at Step 1 (Engine).") { installUpdateItem(core) }
+            } else if !autoSetup.launchedSubTags.contains("core-check") {
+                autoSetup.currentStep = 1; autoSetup.launchedSubTags.insert("core-check")
+                autoSetup.status = "Step 1/7: Checking latest Blacksmith Engine release…"; checkUpdatesAsync(silent: true)
+            } else { stopAutoSetup(message: "Auto-Setup paused at Step 1: couldn't reach GitHub Releases for Blacksmith Engine.") }
+            return
+        }
+        if !wineStatus.bridgeSynced {
+            if !wineStatus.clangReady { waitAutoStep(2, tag: "clt", label: "Step 2/7: Waiting for Xcode Command Line Tools installer…") { installXcodeCommandLineTools() } }
+            else if !wineStatus.wineDepsReady && !wineStatus.brewReady { waitAutoStep(2, tag: "brew", label: "Step 2/7: Finish Homebrew in Terminal — continuing automatically.") { installHomebrewInTerminal() } }
+            else if wineStatus.wineInstalled && wineStatus.lsteamclientReady { runAutoStep(2, label: "Step 2/7: Syncing Blacksmith bridge into Wine…", failMsg: "Auto-Setup paused at Step 2 (Wine bridge).") { reapplyWineBridge() } }
+            else { runAutoStep(2, label: "Step 2/7: Downloading & compiling Wine 11.23 + FEX (~5 min)…", failMsg: "Auto-Setup paused at Step 2 (Wine). Review the terminal log below.") { startUpstreamWineSetup() } }
+            return
+        }
+        if !steamReady {
+            if !installerState.steamAppFound { waitAutoStep(3, tag: "steam-dl", label: "Step 3/7: Install Steam.app into /Applications — continuing automatically.") { openSteamDownloadPage() } }
+            else { waitAutoStep(3, tag: "steam-open", label: "Step 3/7: Sign into Steam once, then quit Steam — continuing automatically.") { openSteamApp() } }
+            return
+        }
+        if !installerState.notprotonSteamHooked {
+            if !installerState.notprotonAppFound {
+                autoSetup.launchedSubTags.insert("np-open")
+                runAutoStep(4, label: "Step 4/7: Downloading official NotProton…", failMsg: "Auto-Setup paused at Step 4 (NotProton download).") { startNotProtonDownload(openAfter: true) }
+            } else { waitAutoStep(4, tag: "np-open", label: "Step 4/7: Click Install in NotProton.app — continuing automatically once Steam unlocks.") { openNotProtonApp() } }
+            return
+        }
+        if !installerState.steamDefaultIsBlacksmith { runAutoStep(5, label: "Step 5/7: Setting Blacksmith as Steam's default compatibility layer…", failMsg: "Auto-Setup paused at Step 5 (Compatibility Layer). Quit Steam and retry.") { requestInstallBlacksmith() }; return }
+        if !starterPatronsInstalled { runAutoStep(6, label: "Step 6/7: Installing 6 Recommended Starter Patrons (including DX12)…", failMsg: "Auto-Setup paused at Step 6 (Starter Patrons).") { installRecommendedFirstPatrons() }; return }
+        if !starterShelvesInstalled { runAutoStep(7, label: "Step 7/7: Installing Recommended Starter Shelves (.NET & Steamworks)…", failMsg: "Auto-Setup paused at Step 7 (Starter Shelves).") { installRecommendedShelves() }; return }
+        autoSetupTimer?.invalidate(); autoSetupTimer = nil
+        autoSetup.running = false; autoSetup.completed = true; autoSetup.waitingOnUser = false; autoSetup.currentStep = 7
+        autoSetup.status = "All 7 setup steps complete — Blacksmith is ready to play!"
+        showToast(autoSetup.status, canUndo: false)
     }
 
     var steamReady: Bool {

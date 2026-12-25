@@ -593,6 +593,7 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
 
     func applicationWillTerminate(_ notification: Notification) {
         _ = notification
+        model.stopAutoSetup(message: nil)
         model.cancelTestBuildIfRunning()
         model.markTerminating()
         techCancellable?.cancel()

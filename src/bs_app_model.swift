@@ -340,6 +340,7 @@ internal final class BSAppModel: ObservableObject {
     @Published var wineSetupLog: String = ""
     @Published var wineSetupStatus: String = ""
     @Published var wineSetupProgress = BSWineSetupProgress()
+    @Published var autoSetup = BSAutoSetupState()
     @Published var notprotonSetup = BSNotProtonSetupState()
     @Published var hotkeys: [BSHotkeyRow] = []
     @Published var patronHotkeyGroups: [BSPatronHotkeyGroup] = []
@@ -386,6 +387,7 @@ internal final class BSAppModel: ObservableObject {
     private var toastWorkItem: DispatchWorkItem? = nil
     internal var wineSetupProcess: Process? = nil
     internal var notprotonSetupProcess: Process? = nil
+    internal var autoSetupTimer: Timer? = nil
     internal var hotkeyEventMonitor: Any? = nil
     private var diagGen: UInt64 = 0
     private var logReadGen: UInt64 = 0
