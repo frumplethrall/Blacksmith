@@ -239,7 +239,7 @@ internal struct BSOverviewTab: View {
         let runnerTitle = model.shelves.first(where: { $0.kind == "runner" })?.title
             ?? (model.wineStatus.wineInstalled ? "Wine 11.23 + MIT FEX" : "Wine Not Installed")
 
-        BSSectionHeader(kicker: "System Status", title: "Overview") {
+        BSSectionHeader(kicker: model.techDetails ? "System Status" : "At a Glance", title: "Overview") {
             HStack(spacing: 8) {
                 if !model.conflicts.isEmpty {
                     Button("Resolve Boot Conflict") { model.activeTab = .boot }
@@ -325,31 +325,31 @@ internal struct BSOverviewTab: View {
                     : "Blacksmith v\(model.hostVersion)",
                 sub: model.techDetails
                     ? "blacksmith.bsmith (ABI Gen \(model.hostAbiGen)) · \(model.sysInfo.maxArgTexs) tex / \(model.sysInfo.maxArgBufs) buf"
-                    : "Smelter AIR · Anvil · Tongs · Ready",
+                    : "Metal 4 graphics engine ready",
                 accent: BSTheme.statusOk
             )
             BSTelemetryCard(
-                label: model.sysInfo.temperIsOverridden ? "Temper Override" : "Silicon Temper",
+                label: model.sysInfo.temperIsOverridden ? "Temper Override" : (model.techDetails ? "Silicon Temper" : "Your Mac"),
                 value: model.sysInfo.chipName.isEmpty ? model.sysInfo.cpuBrand : model.sysInfo.chipName,
                 sub: model.techDetails
                     ? "\(model.sysInfo.temperId) · Apple\(model.sysInfo.gpuFamily) · \(model.sysInfo.maxTexDim2D)px · \(model.sysInfo.maxTileKiB) KiB SRAM"
-                    : "Apple\(model.sysInfo.gpuFamily) · \(model.sysInfo.ramGB) GB UMA · \(model.sysInfo.superCores)S+\(model.sysInfo.pCores)P+\(model.sysInfo.effCores)E",
+                    : "Apple\(model.sysInfo.gpuFamily) · \(model.sysInfo.ramGB) GB unified memory",
                 accent: model.sysInfo.temperIsOverridden ? BSTheme.statusWarn : BSTheme.sky
             )
             BSTelemetryCard(
                 label: "Active Runtime",
                 value: runnerTitle,
-                sub: model.installerState.steamDefaultIsBlacksmith
-                    ? "Steam Compat Default: Active"
-                    : "Steam Compat Default: Not Set",
+                sub: model.techDetails
+                    ? (model.installerState.steamDefaultIsBlacksmith ? "Steam Compat Default: Active" : "Steam Compat Default: Not Set")
+                    : (model.installerState.steamDefaultIsBlacksmith ? "Ready to launch Steam games" : "Not linked as Steam's default yet"),
                 accent: BSTheme.cobaltBright
             )
             BSTelemetryCard(
                 label: "Boot Stack & Cache",
                 value: "\(enabledCount) Patron\(enabledCount == 1 ? "" : "s") · \(String(format: "%.1f", model.totalCacheMB)) MB",
                 sub: model.conflicts.isEmpty
-                    ? "All ABI dependencies valid"
-                    : "\(model.conflicts.count) dependency conflict(s)",
+                    ? (model.techDetails ? "All ABI dependencies valid" : "Everything loads in the right order")
+                    : (model.techDetails ? "\(model.conflicts.count) dependency conflict(s)" : "\(model.conflicts.count) load-order issue(s) to fix"),
                 accent: model.conflicts.isEmpty ? BSTheme.statusOk : BSTheme.statusErr
             )
         }
@@ -376,11 +376,13 @@ internal struct BSOverviewTab: View {
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                 statusRow("Blacksmith Core",
-                          model.installerState.bundledRuntimeReady ? "Ready (blacksmith.bsmith + Shopkeep Runner)" : "SDK-Only Mode (No Runtime Staged)")
+                          model.techDetails
+                              ? (model.installerState.bundledRuntimeReady ? "Ready (blacksmith.bsmith + Shopkeep Runner)" : "SDK-Only Mode (No Runtime Staged)")
+                              : (model.installerState.bundledRuntimeReady ? "Installed and ready to launch games" : "Not installed yet — click Install Core above"))
                 statusRow("Wine 11.23 + FEX",
-                          model.wineStatus.bridgeSynced ? "Ready (Upstream Wine 11.23 + MIT FEX)"
-                          : (model.wineStatus.wineInstalled ? "Installed (Re-Apply Bridge in 04 Runtimes)"
-                             : "Not Installed — Set up in 04 Runtimes"))
+                          model.wineStatus.bridgeSynced
+                              ? (model.techDetails ? "Ready (Upstream Wine 11.23 + MIT FEX)" : "Ready to run Windows games")
+                              : (model.wineStatus.wineInstalled ? "Installed (Re-Apply Bridge in 04 Runtimes)" : "Not installed yet — set up in 04 Runtimes"))
                 statusRow("Steam Status",
                           !model.installerState.steamAppFound ? "Steam.app Not Found"
                           : (!model.installerState.steamConfigFound ? "Installed (Launch & Sign In Once)"
@@ -451,7 +453,7 @@ internal struct BSOverviewTab: View {
                         Text("Architecture Overview")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(BSTheme.textPrimary)
-                        Text("— How Blacksmith isolates guest APIs from Apple Silicon")
+                        Text(model.techDetails ? "— How Blacksmith isolates guest APIs from Apple Silicon" : "— How Blacksmith brings Windows games to your Mac")
                             .font(.system(size: 12.5))
                             .foregroundStyle(BSTheme.textMuted)
                     }
@@ -460,12 +462,18 @@ internal struct BSOverviewTab: View {
                         .buttonStyle(BSButtonStyle(kind: .secondary))
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                    archStep("01 / CORE SPINE" + (model.techDetails ? " (BELLOWS • FORGE • CORE)" : ""),
-                             "Owns Apple Silicon Metal 4 command queues, residency sets, and Smelter AIR compilation inside blacksmith.bsmith.")
-                    archStep("02 / DECLARATIVE SHELVES",
-                             "Versioned runner and runtime Shelves staged cleanly per launch with ABI & SHA-256 verification.")
-                    archStep("03 / PATRON BOOT ORDER",
-                             "Optional out-of-tree .patron bundles strictly isolated behind the Forge C23 ABI boundary.")
+                    archStep(model.techDetails ? "01 / CORE SPINE (BELLOWS • FORGE • CORE)" : "01 / THE ENGINE",
+                             model.techDetails
+                                 ? "Owns Apple Silicon Metal 4 command queues, residency sets, and Smelter AIR compilation inside blacksmith.bsmith."
+                                 : "The Metal 4 engine that talks directly to your Mac's GPU, turning game graphics into fast native Apple Silicon frames.")
+                    archStep(model.techDetails ? "02 / DECLARATIVE SHELVES" : "02 / SHELVES",
+                             model.techDetails
+                                 ? "Versioned runner and runtime Shelves staged cleanly per launch with ABI & SHA-256 verification."
+                                 : "Self-contained helper toolkits like Wine, .NET, and Steam support that load only when a game needs them.")
+                    archStep(model.techDetails ? "03 / PATRON BOOT ORDER" : "03 / PATRONS",
+                             model.techDetails
+                                 ? "Optional out-of-tree .patron bundles strictly isolated behind the Forge C23 ABI boundary."
+                                 : "Drop-in plugins for graphics drivers, overlays, and upscalers that snap onto the engine in the order you pick.")
                 }
             }
             .padding(14)
@@ -480,24 +488,34 @@ internal struct BSOverviewTab: View {
         // Quick-Action Tiles
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
             quickTile("Organize Patron Boot Order",
-                      "Drag and drop .patron bundles, toggle active modules, and verify capability dependencies.") {
+                      model.techDetails
+                          ? "Drag and drop .patron bundles, toggle active modules, and verify capability dependencies."
+                          : "Choose which plugins load first, switch them on or off, and auto-fix any order issues.") {
                 model.activeTab = .boot
             }
             quickTile("Import & Manage Patrons",
-                      "Drop local .patron packages into App Data (\(model.displayPath(model.patronsDir))) or browse upcoming repo feeds.") {
+                      model.techDetails
+                          ? "Drop local .patron packages into App Data (\(model.displayPath(model.patronsDir))) or install from Masterlist / GitHub repos."
+                          : "Add graphics drivers, overlays, and upscalers from the Masterlist or drop in your own .patron plugins.") {
                 model.activeTab = .catalog
             }
             quickTile("Manage Shelves & Casts (\(model.shelves.count) Shelves · \(model.casts.count) Casts)",
-                      "Install or inspect user Shelves (shelf.conf) and scene Casts (.bsmith) in Blacksmith App Data.") {
+                      model.techDetails
+                          ? "Install or inspect user Shelves (shelf.conf) and scene Casts (.bsmith) in Blacksmith App Data."
+                          : "Install helper runtimes like .NET and Steamworks or add optional visual effects passes.") {
                 model.activeTab = .shelves
             }
             quickTile("Game Store Connectors (Steam Live)",
-                      "Configure Steam default compatibility tool or review upcoming storefront Shelves.") {
+                      model.techDetails
+                          ? "Configure Steam default compatibility tool (config.vdf / compatibilitytools.d) or review planned storefront Shelves."
+                          : "Connect macOS Steam with NotProton so your Windows library launches straight through Blacksmith.") {
                 model.activeTab = .stores
             }
         }
-        quickTile("Inspect Nibbler .nibble Archives & Per-Game Cache (\(String(format: "%.1f", model.totalCacheMB)) MB)",
-                  "Read compressed .nibble logs directly through blacksmith.bsmith, purge cache files, and export compatibility snippets.") {
+        quickTile(model.techDetails ? "Inspect Nibbler .nibble Archives & Per-Game Cache (\(String(format: "%.1f", model.totalCacheMB)) MB)" : "Inspect Game Logs & Shader Cache (\(String(format: "%.1f", model.totalCacheMB)) MB)",
+                  model.techDetails
+                      ? "Read compressed .nibble logs directly through blacksmith.bsmith, purge cache files, and export compatibility snippets."
+                      : "Read crash and performance logs for each game, clear old caches, or copy a clean compatibility report.") {
             model.activeTab = .logs
         }
     }
@@ -567,7 +585,7 @@ internal struct BSBootOrderTab: View {
     @State private var dropTargetStem: String? = nil
 
     var body: some View {
-        BSSectionHeader(kicker: "Execution Sequence & ABI Isolation", title: "Patron Boot Order") {
+        BSSectionHeader(kicker: model.techDetails ? "Execution Sequence & ABI Isolation" : "Plugin Load Order", title: "Patron Boot Order") {
             HStack(spacing: 8) {
                 Button("Reload") { model.reloadPatronsFromDisk() }
                     .buttonStyle(BSButtonStyle(kind: .secondary))
@@ -629,7 +647,9 @@ internal struct BSBootOrderTab: View {
                             BSMonoPill(text: "blacksmith.bsmith · ABI Gen \(model.hostAbiGen) · \(max(model.doorways.count, 11)) Doorways")
                         }
                     }
-                    Text("Sealed Apple Silicon host runtime (Bellows, Core Lanes 1–6, Smelter AIR, Anvil, Tongs). Always boots first.")
+                    Text(model.techDetails
+                         ? "Sealed Apple Silicon host runtime (Bellows, Core Lanes 1–6, Smelter AIR, Anvil, Tongs). Always boots first."
+                         : "The core Metal 4 engine that powers everything else. It always starts first and stays locked at the top.")
                         .font(.system(size: 12))
                         .foregroundStyle(BSTheme.textSecondary)
                 }
@@ -647,7 +667,9 @@ internal struct BSBootOrderTab: View {
                     Text("No Patrons Installed in \(model.displayPath(model.patronsDir))")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(BSTheme.textPrimary)
-                    Text("Blacksmith Core boots standalone with 0 Patrons. Drop .patron bundles into your Patrons folder or click Import .patron… (overlay.patron is recommended for HUD/overlays).")
+                    Text(model.techDetails
+                         ? "Blacksmith Core boots standalone with 0 Patrons. Drop .patron bundles into your Patrons folder or click Import .patron… (overlay.patron is recommended for HUD/overlays)."
+                         : "Blacksmith starts cleanly even with no plugins installed. Visit 03 Patrons to grab the starter pack or import a .patron plugin.")
                         .font(.system(size: 12))
                         .foregroundStyle(BSTheme.textSecondary)
                         .multilineTextAlignment(.center)
