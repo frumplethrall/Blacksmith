@@ -33,9 +33,16 @@ typedef struct bs_app_wine_status {
     int  patches_staged_in_app; /* 1 if wine-series.txt + bs_setup_wine.py exist in Blacksmith.app */
     int  clang_ready;           /* 1 if Xcode CLT clang is installed */
     int  llvm_mingw_ready;      /* 1 if arm64ec-w64-mingw32-gcc + i686-w64-mingw32-gcc exist */
+    int  brew_ready;            /* 1 if Homebrew (brew) is installed */
+    int  bison_ready;           /* 1 if GNU bison >= 3.0 is installed */
+    int  pkgconf_ready;         /* 1 if pkg-config / pkgconf is installed */
+    int  wine_libs_ready;       /* 1 if freetype, gnutls, and sdl2 dylibs exist */
+    int  media_libs_ready;      /* 1 if gstreamer, ffmpeg, and libusb dylibs exist */
     char wine_app_path[512];    /* <app_data>/Runners/BlacksmithWINE.app */
     char setup_script_path[512];/* <self_app>/Contents/Resources/wine-setup/bs_setup_wine.py */
     char llvm_mingw_bin[512];   /* Discovered llvm-mingw bin dir (if found) */
+    char brew_bin[256];         /* Discovered Homebrew brew binary path (if found) */
+    char missing_wine_deps[256];/* Comma-separated list of missing required Wine deps */
 } bs_app_wine_status_t;
 
 int bs_app_layers_ensure_dirs(const char *app_data_dir);
