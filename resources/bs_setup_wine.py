@@ -188,9 +188,35 @@ def probe_wine_brew_deps() -> dict[str, object]:
     }
 
 
+def ensure_wine_brew_deps(include_optional: bool = True) -> dict[str, object]:
+    info = probe_wine_brew_deps()
+    missing_req: list[str] = list(info["missing_required"])  # type: ignore[arg-type]
+    missing_opt: list[str] = list(info["missing_optional"])  # type: ignore[arg-type]
+    to_install = missing_req + (missing_opt if include_optional else [])
+    if not to_install:
+        log("[0/6] All Wine Homebrew build & runtime dependencies are already installed.")
+        return info
+    brew = info["brew"]
+    if not brew:
+        raise RuntimeError(
+            "Missing required Wine dependencies ("
+            + ", ".join(missing_req or to_install)
+            + ") and Homebrew (brew) is not installed. Install Homebrew first, then click 'Install Wine Dependencies'."
+        )
+    log(f"[0/6] Installing missing Wine dependencies via Homebrew: {' '.join(to_install)}...")
+    env = os.environ.copy()
+    env["HOMEBREW_NO_AUTO_UPDATE"] = "1"
+    run_step([str(brew), "install", *to_install], env=env)
+    after = probe_wine_brew_deps()
+    still_req: list[str] = list(after["missing_required"])  # type: ignore[arg-type]
+    if still_req:
+        raise RuntimeError(f"Required Wine dependencies still missing after brew install: {', '.join(still_req)}")
+    return after
+
+
 def check_prereqs(setup_dir: Path, llvm_mingw: Path | None, app_data: Path) -> tuple[bool, list[str], Path | None]:
     missing: list[str] = []
-    for tool in ("clang", "clang++", "curl", "tar", "patch", "make", "codesign"):
+    for tool in ("clang", "clang++", "flex", "curl", "tar", "patch", "make", "codesign", "otool", "install_name_tool"):
         if not shutil.which(tool):
             missing.append(f"Missing CLI tool: {tool} (install Xcode Command Line Tools: xcode-select --install)")
     mingw_bin = find_llvm_mingw_bin(llvm_mingw, app_data)
@@ -308,12 +334,17 @@ def main() -> int:
     ap.add_argument("--tarball", type=Path, default=None)
     ap.add_argument("--jobs", type=int, default=max(2, os.cpu_count() or 4))
     ap.add_argument("--check-only", action="store_true")
+    ap.add_argument("--install-deps-only", action="store_true")
     ap.add_argument("--install-llvm-mingw-only", action="store_true")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
 
     if args.self_test:
         return run_self_test()
+    if args.install_deps_only:
+        ensure_wine_brew_deps(include_optional=True)
+        log("DONE: Wine 11.23 Homebrew build & runtime dependencies are installed and ready.")
+        return 0
     if not (args.app_data_dir and args.runtime_bin):
         raise RuntimeError("--app-data-dir and --runtime-bin are required")
 
@@ -329,12 +360,19 @@ def main() -> int:
         return 0
 
     ok, missing, mingw_bin = check_prereqs(args.setup_dir, args.llvm_mingw_dir, args.app_data_dir)
+    dep_info = probe_wine_brew_deps()
+    req_missing: list[str] = list(dep_info["missing_required"])  # type: ignore[arg-type]
+    opt_missing: list[str] = list(dep_info["missing_optional"])  # type: ignore[arg-type]
     if args.check_only:
+        if req_missing and not dep_info["brew"]:
+            missing.append(f"Missing Homebrew and Wine deps ({', '.join(req_missing)})")
+            ok = False
         if ok:
-            if mingw_bin:
-                log(f"OK: toolchain ready (llvm-mingw={mingw_bin})")
-            else:
-                log(f"OK: Xcode CLT + patches + MIT FEX ready (will auto-fetch mstorsjo/llvm-mingw {LLVM_MINGW_TAG} on setup)")
+            dep_note = "wine-deps=ready" if not req_missing else f"auto-installs via brew: {','.join(req_missing)}"
+            if opt_missing:
+                dep_note += f" (optional media: {','.join(opt_missing)})"
+            mingw_note = f"llvm-mingw={mingw_bin}" if mingw_bin else f"auto-fetches llvm-mingw {LLVM_MINGW_TAG}"
+            log(f"OK: toolchain ready ({mingw_note}; {dep_note})")
             return 0
         for m in missing:
             log(f"MISSING: {m}")
@@ -344,6 +382,8 @@ def main() -> int:
             log(f"[ERROR] {m}")
         return 1
 
+    dep_info = ensure_wine_brew_deps(include_optional=True)
+    brew_prefix = Path(str(dep_info["brew_prefix"]))
     work_root = resolve_cfg_dir(args.app_data_dir, "cache_dir", "BLACKSMITH_CACHE_DIR", "Cache") / "wine-build"
     work_root.mkdir(parents=True, exist_ok=True)
     mingw_bin = ensure_llvm_mingw_bin(work_root, args.llvm_mingw_dir, args.app_data_dir)
@@ -395,18 +435,18 @@ def main() -> int:
 
         env = os.environ.copy()
         extra_bins = [str(effective_mingw_bin)]
-        for bison_bin in ("/opt/homebrew/opt/bison/bin", "/usr/local/opt/bison/bin"):
-            if Path(bison_bin).is_dir():
+        for bison_bin in (str(brew_prefix / "opt/bison/bin"), "/opt/homebrew/opt/bison/bin", "/usr/local/opt/bison/bin"):
+            if Path(bison_bin).is_dir() and bison_bin not in extra_bins:
                 extra_bins.append(bison_bin)
-        extra_bins.extend(["/opt/homebrew/bin", "/usr/local/bin", env.get("PATH", "/usr/bin:/bin")])
-        env["PATH"] = ":".join(extra_bins)
-        pkg_paths = [p for p in ("/opt/homebrew/lib/pkgconfig", "/usr/local/lib/pkgconfig") if Path(p).is_dir()]
+        extra_bins.extend([str(brew_prefix / "bin"), "/opt/homebrew/bin", "/usr/local/bin", env.get("PATH", "/usr/bin:/bin")])
+        env["PATH"] = ":".join(dict.fromkeys(extra_bins))
+        pkg_paths = [p for p in (str(brew_prefix / "lib/pkgconfig"), "/opt/homebrew/lib/pkgconfig", "/usr/local/lib/pkgconfig") if Path(p).is_dir()]
         if pkg_paths:
             prev_pc = env.get("PKG_CONFIG_PATH", "")
-            env["PKG_CONFIG_PATH"] = ":".join(pkg_paths + ([prev_pc] if prev_pc else []))
-        if Path("/opt/homebrew/include").is_dir():
-            env["CPPFLAGS"] = f"-I/opt/homebrew/include {env.get('CPPFLAGS', '')}".strip()
-            env["LDFLAGS"] = f"-L/opt/homebrew/lib {env.get('LDFLAGS', '')}".strip()
+            env["PKG_CONFIG_PATH"] = ":".join(list(dict.fromkeys(pkg_paths)) + ([prev_pc] if prev_pc else []))
+        if (brew_prefix / "include").is_dir():
+            env["CPPFLAGS"] = f"-I{brew_prefix / 'include'} {env.get('CPPFLAGS', '')}".strip()
+            env["LDFLAGS"] = f"-L{brew_prefix / 'lib'} {env.get('LDFLAGS', '')}".strip()
 
         log(f"[3/6] Configuring and compiling Wine {WINE_VERSION} (ARM64 + ARM64EC + WoW64, -j{args.jobs})...")
         run_step(
