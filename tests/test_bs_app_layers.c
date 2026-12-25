@@ -229,6 +229,60 @@ int main(void) {
     CHECK(rc_sw == BS_APP_OK && alt_def == 1 && orig_def == 0,
           "L5 set_default_runner_shelf switched active default runner (alt=%d orig=%d)", alt_def, orig_def);
 
+    /* L6: ensure_native_runner_shelf creates shelf_native_darwin without replacing default runner */
+    int rc_nat = bs_app_layers_ensure_native_runner_shelf(app_data, err, sizeof(err));
+    uint32_t rsc2 = 0u;
+    (void)bs_app_scan_shelves(shelves_dir, 0u, shfs, 8u, &rsc2);
+    int has_nat = 0, nat_def = -1;
+    for (uint32_t i = 0u; i < rsc2; i++) {
+        if (strcmp(shfs[i].id, "shelf_native_darwin") == 0) {
+            has_nat = (strstr(shfs[i].abi, "darwin_arm64") != NULL && strcmp(shfs[i].kind, "runner") == 0);
+            nat_def = (int)shfs[i].is_default;
+        }
+    }
+    CHECK(rc_nat == BS_APP_OK && has_nat == 1 && nat_def == 0,
+          "L6 ensure_native_runner_shelf registers darwin_arm64 runner with default=0 (%s)", err);
+
+    /* L7: launch_executable dispatches native & Windows runners through bs_shopkeep_runner */
+    char rt_bin[600], rt_st[600], f_b[640], f_s[640], f_r[640], f_run[640], f_exe[640], f_log[640];
+    snprintf(rt_bin, sizeof(rt_bin), "%s/Runtime/bin", app_data);
+    snprintf(rt_st, sizeof(rt_st), "%s/Runtime/steam-tool", app_data);
+    (void)bs_os_mkdir_p(rt_bin);
+    (void)bs_os_mkdir_p(rt_st);
+    snprintf(f_b, sizeof(f_b), "%s/blacksmith.bsmith", rt_bin);
+    snprintf(f_s, sizeof(f_s), "%s/bs_forge_ingress.so", rt_bin);
+    snprintf(f_r, sizeof(f_r), "%s/bs_shopkeep_runner", rt_bin);
+    snprintf(f_run, sizeof(f_run), "%s/run", rt_st);
+    snprintf(f_exe, sizeof(f_exe), "%s/sample_target", root);
+    snprintf(f_log, sizeof(f_log), "%s/launch_probe.log", root);
+    (void)write_str(f_b, "B"); (void)write_str(f_s, "S"); (void)write_str(f_run, "R"); (void)write_str(f_exe, "E");
+    (void)write_str(f_r, "#!/bin/sh\nprintf 'COMPAT=%s|ARGS=%s\\n' \"$STEAM_COMPAT_DATA_PATH\" \"$*\"\nexit 0\n");
+    (void)bs_os_chmod(f_r, 0755u);
+
+    const char *args1[2] = { "--flag", "val" };
+    bs_app_launch_req_t lreq;
+    bs_mem_zero(NULL, &lreq, sizeof(lreq));
+    lreq.app_data_dir = app_data; lreq.runner_id = "shelf_native_darwin"; lreq.executable_path = f_exe;
+    lreq.args = args1; lreq.arg_count = 2u; lreq.log_path = f_log; lreq.is_native_darwin = 1;
+    int ec = -1;
+    int rc_l1 = bs_app_layers_launch_executable(&lreq, &ec, err, sizeof(err));
+    size_t rlen = 0u;
+    char *log1 = (char *)bs_os_read_file_alloc(NULL, f_log, 4096u, &rlen);
+    CHECK(rc_l1 == BS_APP_OK && ec == 0 && log1 && strstr(log1, "COMPAT=|") != NULL &&
+          strstr(log1, "--direct-wine") == NULL && strstr(log1, "--runner shelf_native_darwin") != NULL &&
+          strstr(log1, "--flag val") != NULL, "L7a native launch_executable clean args & env (%s)", log1 ? log1 : "");
+    bs_mem_host_free(NULL, log1);
+
+    (void)bs_os_unlink(f_log);
+    lreq.runner_id = "shelf_wine1123"; lreq.is_native_darwin = 0; lreq.arg_count = 0u;
+    ec = -1;
+    int rc_l2 = bs_app_layers_launch_executable(&lreq, &ec, err, sizeof(err));
+    char *log2 = (char *)bs_os_read_file_alloc(NULL, f_log, 4096u, &rlen);
+    CHECK(rc_l2 == BS_APP_OK && ec == 0 && log2 && strstr(log2, "launch-prefixes/shelf_wine1123") != NULL &&
+          strstr(log2, "--direct-wine") != NULL && strstr(log2, "--runner shelf_wine1123") != NULL,
+          "L7b Windows launch_executable sets compat prefix & --direct-wine (%s)", log2 ? log2 : "");
+    bs_mem_host_free(NULL, log2);
+
     (void)bs_os_remove_tree(root);
     printf("BS_APP_LAYERS_TEST_SUMMARY: fails=%d\n", g_fails);
     return (g_fails == 0) ? 0 : 1;
