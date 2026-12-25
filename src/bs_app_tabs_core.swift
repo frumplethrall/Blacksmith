@@ -258,7 +258,7 @@ internal struct BSOverviewTab: View {
 
         BSAppUpdateBanner(model: model)
 
-        // Auto-dismissing First-Run Prerequisites Callout (disappears once Wine, Steam, and NotProton are ready)
+        // Auto-dismissing First-Run Prerequisites Callout (disappears once Wine, Steam, NotProton, and starter Patrons are ready)
         if !model.gameplayPrereqsMet {
             Button {
                 model.activeTab = .runtimes
@@ -268,7 +268,7 @@ internal struct BSOverviewTab: View {
                         Text("FIRST-TIME SETUP REQUIRED")
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                             .foregroundStyle(BSTheme.statusWarn)
-                        Text("To play games, you need to install WINE, Steam, and NotProton. Click me to start.")
+                        Text("To play games, you need WINE, Steam, NotProton, and the recommended starter Patrons. Click me to start.")
                             .font(.system(size: 14.5, weight: .bold))
                             .foregroundStyle(BSTheme.textPrimary)
                         HStack(spacing: 8) {
@@ -285,6 +285,12 @@ internal struct BSOverviewTab: View {
                                     ? "✓ NOTPROTON HOOKED"
                                     : (model.installerState.notprotonAppFound ? "○ ENABLE NOTPROTON" : "○ INSTALL NOTPROTON"),
                                 tone: model.installerState.notprotonSteamHooked ? .ok : .warn
+                            )
+                            BSStatusBadge(
+                                text: model.starterPatronsInstalled
+                                    ? "✓ STARTER PATRONS (\(model.starterPatronsInstalledCount)/\(model.starterPatronSpecs.count))"
+                                    : "○ STARTER PATRONS (\(model.starterPatronsInstalledCount)/\(model.starterPatronSpecs.count))",
+                                tone: model.starterPatronsInstalled ? .ok : .warn
                             )
                         }
                     }
