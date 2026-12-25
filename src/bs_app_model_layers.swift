@@ -116,7 +116,7 @@ extension BSAppModel {
     }
 
     var gameplayPrereqsMet: Bool {
-        wineStatus.bridgeSynced && steamReady && installerState.notprotonSteamHooked
+        wineStatus.bridgeSynced && steamReady && installerState.notprotonSteamHooked && starterPatronsInstalled
     }
 
     func refreshInstallerStatusImpl() {
