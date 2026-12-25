@@ -795,3 +795,99 @@ int bs_app_layers_ensure_native_runner_shelf(const char *app_data_dir,
     }
     return BS_APP_OK;
 }
+
+static void ly_parent_dir(const char *path, char *out, size_t cap) {
+    if (!out || cap == 0u) return;
+    out[0] = '\0';
+    if (!path || !path[0]) return;
+    const char *sl = strrchr(path, '/');
+    if (!sl) return;
+    size_t n = (sl == path) ? 1u : (size_t)(sl - path);
+    if (n >= cap) n = cap - 1u;
+    (void)bs_mem_copy(NULL, out, cap, path, n);
+    out[n] = '\0';
+}
+
+static char **ly_build_launch_env(const bs_app_launch_req_t *req, const bs_config_paths_t *cfg,
+                                  const char *exe_dir) {
+    if (req->is_native_darwin) return NULL;
+    char pfx_dir[640], kv_data[700], kv_inst[640];
+    if (snprintf(pfx_dir, sizeof(pfx_dir), "%s/launch-prefixes/%s",
+                 cfg->dirs[BS_CONFIG_DIR_CACHE], req->runner_id) >= (int)sizeof(pfx_dir)) {
+        return NULL;
+    }
+    (void)bs_os_mkdir_p(pfx_dir);
+    if (snprintf(kv_data, sizeof(kv_data), "STEAM_COMPAT_DATA_PATH=%s", pfx_dir) >= (int)sizeof(kv_data) ||
+        snprintf(kv_inst, sizeof(kv_inst), "STEAM_COMPAT_INSTALL_PATH=%s", exe_dir) >= (int)sizeof(kv_inst)) {
+        return NULL;
+    }
+    const char *ov[2] = { kv_data, kv_inst };
+    return bs_os_env_build_merged(ov, 2u);
+}
+
+int bs_app_layers_launch_executable(const bs_app_launch_req_t *req,
+                                    int *out_exit_code,
+                                    char *err_buf, size_t err_cap) {
+    ly_err(err_buf, err_cap, "");
+    if (out_exit_code) *out_exit_code = -1;
+    if (!req || !req->app_data_dir || !req->app_data_dir[0] || !ly_safe_name(req->runner_id) ||
+        !req->executable_path || !req->executable_path[0] || !bs_os_path_exists(req->executable_path)) {
+        ly_err(err_buf, err_cap, "Select a valid Runner Shelf and existing executable");
+        return BS_APP_ERR_INVALID;
+    }
+    bs_config_paths_t cfg;
+    if (bs_app_config_resolve(req->app_data_dir, &cfg) != BS_APP_OK) return BS_APP_ERR_INVALID;
+
+    char rt_dir[512], bin_dir[560], runner_bin[600], exe_dir[512];
+    if (bs_app_layers_resolve_runtime_dir(req->app_data_dir, req->self_app_path, rt_dir, sizeof(rt_dir)) != BS_APP_OK ||
+        snprintf(bin_dir, sizeof(bin_dir), "%s/bin", rt_dir) >= (int)sizeof(bin_dir) ||
+        snprintf(runner_bin, sizeof(runner_bin), "%s/bs_shopkeep_runner", bin_dir) >= (int)sizeof(runner_bin) ||
+        !bs_os_path_executable(runner_bin)) {
+        ly_err(err_buf, err_cap, "Blacksmith Runtime launcher (bs_shopkeep_runner) not installed");
+        return BS_APP_ERR_RUNTIME_MISSING;
+    }
+    ly_parent_dir(req->executable_path, exe_dir, sizeof(exe_dir));
+
+    uint32_t extra = (req->args && req->arg_count > 0u) ? ((req->arg_count > 64u) ? 64u : req->arg_count) : 0u;
+    const char *argv[80];
+    uint32_t ac = 0u;
+    argv[ac++] = runner_bin;
+    if (!req->is_native_darwin) argv[ac++] = "--direct-wine";
+    argv[ac++] = "--no-app-bundle";
+    argv[ac++] = "--no-ui-prompt";
+    argv[ac++] = "--strict-app-root";
+    argv[ac++] = "--build-dir";    argv[ac++] = bin_dir;
+    argv[ac++] = "--app-data-dir"; argv[ac++] = req->app_data_dir;
+    argv[ac++] = "--runner";       argv[ac++] = req->runner_id;
+    argv[ac++] = "waitforexitandrun";
+    argv[ac++] = req->executable_path;
+    for (uint32_t i = 0u; i < extra; i++) {
+        if (req->args[i] && req->args[i][0]) argv[ac++] = req->args[i];
+    }
+    argv[ac] = NULL;
+
+    char **envp = ly_build_launch_env(req, &cfg, exe_dir);
+    bs_os_proc_desc_t desc;
+    (void)bs_mem_zero(NULL, &desc, sizeof(desc));
+    desc.argv     = argv;
+    desc.envp     = (const char *const *)envp;
+    desc.cwd      = (req->working_dir && req->working_dir[0]) ? req->working_dir : (exe_dir[0] ? exe_dir : NULL);
+    desc.log_path = (req->log_path && req->log_path[0]) ? req->log_path : NULL;
+    desc.flags    = BS_OS_PROC_NEW_PGROUP;
+
+    bs_os_proc_t *proc = bs_os_proc_spawn(&desc);
+    if (envp) bs_os_env_free(envp);
+    if (!proc) {
+        ly_err(err_buf, err_cap, "Failed to spawn bs_shopkeep_runner");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    int ec = 0, sig = 0;
+    bs_os_proc_wait_rc_t wr = bs_os_proc_wait(proc, 0u, &ec, &sig);
+    bs_os_proc_destroy(proc);
+    if (wr != BS_OS_PROC_EXITED) {
+        ly_err(err_buf, err_cap, "Runner wait interrupted");
+        return BS_APP_ERR_STAGE_FAILED;
+    }
+    if (out_exit_code) *out_exit_code = ec;
+    return BS_APP_OK;
+}
