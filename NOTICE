@@ -1,0 +1,25 @@
+Blacksmith Desktop App (frumplethrall/Blacksmith) — Licensing & Third-Party Notices
+
+1. Blacksmith Desktop App Source (`Blacksmith.app` UI, installer, update manager):
+   Copyright (c) 2026 frumplethrall
+   Licensed under the MIT License (see LICENSE).
+
+2. Bundled Blacksmith Forge Engine (`Contents/Resources/runtime/bin/blacksmith.bsmith`):
+   The `blacksmith.bsmith` binary bundled inside `Blacksmith.app` is Blacksmith Forge
+   (frumplethrall/Blacksmith.forge) and remains governed strictly by the
+   PolyForm Strict License 1.0.0 (see resources/FORGE_LICENSE.txt) — NOT the MIT License.
+   Redistribution of `blacksmith.bsmith`, competing apps, or commercial use require
+   written permission from the author.
+
+3. Wine Patch Series (`resources/wine-patches/*.patch`):
+   Patches modifying upstream Wine source are licensed under the GNU Lesser General
+   Public License v2.1 or later (LGPL-2.1-or-later) to match upstream Wine:
+   https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt
+
+4. Bundled FEX-Emu Components (`resources/fex/`):
+   Licensed under the MIT License (see resources/FEX_MIT_LICENSE.txt).
+
+5. On-Demand Upstream Downloads (Never Bundled in Releases):
+   - Upstream Wine (LGPL-2.1-or-later) is downloaded unmodified from WineHQ on user setup.
+   - Upstream NotProton (GPL-3.0) and Valve Proton `lsteamclient` sources are fetched
+     unmodified from official upstream releases upon user-initiated installation.
