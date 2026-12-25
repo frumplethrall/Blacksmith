@@ -264,6 +264,15 @@
       "on_demand": true,
       "version": "11.23",
       "source_url": "https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz"
+    },
+    {
+      "id": "vineyard",
+      "name": "Blacksmith Vineyard (Wine 11.23 Patches, Driver & Helpers)",
+      "license": "LGPL-2.1-or-later",
+      "on_demand": true,
+      "version": "11.23",
+      "repo": "frumplethrall/Blacksmith.vineyard",
+      "source_url": "https://github.com/frumplethrall/Blacksmith.vineyard/releases/latest/download/Blacksmith-Vineyard-11.23.tar.gz"
     }
   ]
 }
