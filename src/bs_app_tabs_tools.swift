@@ -665,43 +665,6 @@ internal struct BSShelvesTab: View {
             }
         }
 
-        // Shelves Drag-and-Drop Drop Zone
-        VStack(spacing: 6) {
-            Text("Drop a Shelf Folder (containing shelf.conf) Here to Install")
-                .font(.system(size: 13.5, weight: .bold))
-                .foregroundStyle(shelfDropTargeted ? BSTheme.iceBright : BSTheme.textPrimary)
-            Text("Empty by default. Installed into \(model.displayPath(model.shelvesDir)) without modifying sealed Blacksmith.app.")
-                .font(.system(size: 12))
-                .foregroundStyle(BSTheme.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(16)
-        .background(shelfDropTargeted ? BSTheme.bgRowSelected : BSTheme.bgElevated)
-        .overlay(
-            RoundedRectangle(cornerRadius: BSTheme.radiusMd)
-                .stroke(shelfDropTargeted ? BSTheme.sky : BSTheme.borderDefault, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-        )
-        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
-        .onDrop(of: [UTType.fileURL], isTargeted: $shelfDropTargeted) { providers in
-            guard !providers.isEmpty else { return false }
-            for provider in providers {
-                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                    var url: URL? = nil
-                    if let data = item as? Data {
-                        url = URL(dataRepresentation: data, relativeTo: nil)
-                    } else if let direct = item as? URL {
-                        url = direct
-                    }
-                    guard let path = url?.path else { return }
-                    Task { @MainActor in
-                        model.installShelfFromPath(path)
-                    }
-                }
-            }
-            return true
-        }
-
         if model.shelves.isEmpty {
             VStack(spacing: 10) {
                 Text("No Shelves installed yet in \(model.displayPath(model.shelvesDir)). Open the Masterlist, drag a Shelf folder below, click + Import Shelf…, or install Wine 11.23 + FEX in 04 Runtimes.")
@@ -860,6 +823,38 @@ internal struct BSShelvesTab: View {
         .background(BSTheme.bgPanel)
         .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+
+        // Shelves Drag-and-Drop Drop Zone
+        VStack(spacing: 6) {
+            Text("Drop a Shelf Folder (containing shelf.conf) Here to Install")
+                .font(.system(size: 13.5, weight: .bold))
+                .foregroundStyle(shelfDropTargeted ? BSTheme.iceBright : BSTheme.textPrimary)
+            Text("Empty by default. Installed into \(model.displayPath(model.shelvesDir)) without modifying sealed Blacksmith.app.")
+                .font(.system(size: 12))
+                .foregroundStyle(BSTheme.textSecondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(16)
+        .background(shelfDropTargeted ? BSTheme.bgRowSelected : BSTheme.bgElevated)
+        .overlay(
+            RoundedRectangle(cornerRadius: BSTheme.radiusMd)
+                .stroke(shelfDropTargeted ? BSTheme.sky : BSTheme.borderDefault, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        .onDrop(of: [UTType.fileURL], isTargeted: $shelfDropTargeted) { providers in
+            guard !providers.isEmpty else { return false }
+            for provider in providers {
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    var url: URL? = nil
+                    if let data = item as? Data { url = URL(dataRepresentation: data, relativeTo: nil) }
+                    else if let direct = item as? URL { url = direct }
+                    guard let path = url?.path else { return }
+                    Task { @MainActor in model.installShelfFromPath(path) }
+                }
+            }
+            return true
+        }
     }
 }
 
