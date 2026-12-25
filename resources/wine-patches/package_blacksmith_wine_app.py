@@ -49,11 +49,15 @@ def _detect_brew_lib_dir() -> Path:
 
 BREW_LIB_DIR = _detect_brew_lib_dir()
 
-# Libraries loaded dynamically via dlopen() by Wine modules plus sdl2-compat's SDL3 bridge.
+# Libraries loaded dynamically via dlopen() by Wine modules.
 DLOPEN_SEED_DYLIBS = [
     ("libfreetype.6.dylib", BREW_LIB_DIR / "libfreetype.6.dylib"),
     ("libgnutls.30.dylib", BREW_LIB_DIR / "libgnutls.30.dylib"),
     ("libSDL2-2.0.0.dylib", BREW_LIB_DIR / "libSDL2-2.0.0.dylib"),
+]
+
+# Optional dlopen() bridge seeded when present (e.g. sdl2-compat -> SDL3).
+OPTIONAL_DLOPEN_SEED_DYLIBS = [
     ("libSDL3.0.dylib", BREW_LIB_DIR / "libSDL3.0.dylib"),
 ]
 
@@ -391,9 +395,12 @@ class BlacksmithWinePackager:
                 bundled[soname] = resolved_src
                 queue.append((soname, resolved_src))
 
-        # 1. Seed dlopen() dylibs
+        # 1. Seed dlopen() dylibs (plus optional sdl2-compat SDL3 bridge when installed)
         for soname, src in DLOPEN_SEED_DYLIBS:
             enqueue(soname, src.resolve())
+        for soname, src in OPTIONAL_DLOPEN_SEED_DYLIBS:
+            if src.exists():
+                enqueue(soname, src.resolve())
 
         # 2. Scan Wine unixlibs and bin Mach-O executables for direct non-system dependencies
         scan_targets: list[Path] = [*unix_sos, wine_loader]
