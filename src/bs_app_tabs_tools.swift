@@ -537,15 +537,17 @@ internal struct BSRuntimesTab: View {
         .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
 
-        // Steam + NotProton Prerequisites Quick-Setup Card (so clicking Overview banner walks through all 3 prerequisites in one place)
+        // Steps 3 -> 4 -> 5: Steam -> NotProton -> Force Compatibility Layer (strictly ordered after Engine & Wine)
         if !model.steamReady || !model.installerState.notprotonSteamHooked || !model.installerState.steamDefaultIsBlacksmith {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("STEAM & NOTPROTON PREREQUISITES")
-                            .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(BSTheme.sky)
-                        Text(model.techDetails ? "Steam Play Compatibility Unlock & Blacksmith Intercept" : "Unlock Windows Games in macOS Steam")
+                        Text(model.canInstallSteamStep
+                             ? "STEPS 3 → 4 → 5 · STEAM, NOTPROTON & COMPATIBILITY LAYER"
+                             : "STEPS 3 → 4 → 5 · LOCKED UNTIL ENGINE & WINE ARE READY")
+                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(model.canInstallSteamStep ? BSTheme.sky : BSTheme.textMuted)
+                        Text(model.techDetails ? "Steam → NotProton Compatibility Unlock → Force Blacksmith Default" : "Connect Steam, Unlock with NotProton, Then Set Compatibility Layer")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(BSTheme.textPrimary)
                     }
@@ -554,27 +556,36 @@ internal struct BSRuntimesTab: View {
                         .buttonStyle(BSButtonStyle(kind: .secondary))
                 }
                 Text(model.techDetails
-                     ? "macOS Steam requires NotProton to unlock Steam Play Compatibility Mode. Pull official NotProton below, enable it in NotProton.app, then set Blacksmith as Steam's default Compatibility Tool so Blacksmith intercepts NotProton's launch calls directly."
-                     : "Steam on macOS normally hides Windows-only games. NotProton unlocks them, and setting Blacksmith as Steam's default tool sends those launches straight through Blacksmith.")
+                     ? "Complete strictly in order after Engine & Wine: (3) Steam installed and launched once, (4) pull & enable NotProton, (5) force Blacksmith as Steam's default compatibility tool."
+                     : "Follow these three steps in order once Engine and Wine are ready: set up Steam, unlock Windows games with NotProton, then force Blacksmith as Steam's compatibility layer.")
                     .font(.system(size: 12))
                     .foregroundStyle(BSTheme.textSecondary)
 
                 HStack(spacing: 6) {
                     BSStatusBadge(
-                        text: model.steamReady ? "✓ STEAM READY"
-                            : (model.installerState.steamAppFound ? "! LAUNCH STEAM ONCE" : "! STEAM MISSING"),
-                        tone: model.steamReady ? .ok : .warn
+                        text: model.steamReady ? "✓ 3. STEAM READY"
+                            : (!model.canInstallSteamStep ? "LOCKED · 3. STEAM"
+                               : (model.installerState.steamAppFound ? "! 3. LAUNCH STEAM ONCE" : "! 3. INSTALL STEAM")),
+                        tone: model.steamReady ? .ok : (model.canInstallSteamStep ? .warn : .muted)
                     )
                     BSStatusBadge(
                         text: model.installerState.notprotonSteamHooked
-                            ? "✓ NOTPROTON HOOKED\(model.installerState.notprotonVersion.isEmpty ? "" : " v\(model.installerState.notprotonVersion)")"
-                            : (model.installerState.notprotonAppFound ? "! OPEN NOTPROTON TO HOOK STEAM" : "! NOTPROTON MISSING"),
-                        tone: model.installerState.notprotonSteamHooked ? .ok : .warn
+                            ? "✓ 4. NOTPROTON HOOKED\(model.installerState.notprotonVersion.isEmpty ? "" : " v\(model.installerState.notprotonVersion)")"
+                            : (!model.canInstallNotProtonStep ? "LOCKED · 4. NOTPROTON"
+                               : (model.installerState.notprotonAppFound ? "! 4. OPEN NOTPROTON" : "! 4. INSTALL NOTPROTON")),
+                        tone: model.installerState.notprotonSteamHooked ? .ok : (model.canInstallNotProtonStep ? .warn : .muted)
                     )
                     BSStatusBadge(
-                        text: model.installerState.steamDefaultIsBlacksmith ? "✓ BLACKSMITH INTERCEPT ACTIVE" : "○ COMPAT TOOL NOT SET",
-                        tone: model.installerState.steamDefaultIsBlacksmith ? .ok : .sky
+                        text: model.installerState.steamDefaultIsBlacksmith ? "✓ 5. COMPAT LAYER FORCED"
+                            : (!model.canForceCompatStep ? "LOCKED · 5. FORCE COMPAT" : "○ 5. FORCE COMPAT LAYER"),
+                        tone: model.installerState.steamDefaultIsBlacksmith ? .ok : (model.canForceCompatStep ? .warn : .muted)
                     )
+                }
+
+                if !model.canInstallSteamStep {
+                    Text("Complete Step 1 (Engine) and Step 2 (Wine 11.23 + FEX) above first to unlock Steps 3–5.")
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(BSTheme.statusWarn)
                 }
 
                 if !model.notprotonSetup.status.isEmpty {
@@ -585,33 +596,36 @@ internal struct BSRuntimesTab: View {
 
                 HStack(spacing: 8) {
                     if !model.installerState.steamAppFound {
-                        Button("Download Steam…") { model.openSteamDownloadPage() }
-                            .buttonStyle(BSButtonStyle(kind: .primary))
+                        Button("3. Download Steam…") { model.openSteamDownloadPage() }
+                            .buttonStyle(BSButtonStyle(kind: model.canInstallSteamStep ? .primary : .secondary))
+                            .disabled(!model.canInstallSteamStep)
                     } else if !model.installerState.steamConfigFound {
-                        Button("Launch Steam Once") { model.openSteamApp() }
-                            .buttonStyle(BSButtonStyle(kind: .primary))
+                        Button("3. Launch Steam Once") { model.openSteamApp() }
+                            .buttonStyle(BSButtonStyle(kind: model.canInstallSteamStep ? .primary : .secondary))
+                            .disabled(!model.canInstallSteamStep)
                     }
 
                     if model.notprotonSetup.busy {
                         Button("Cancel NotProton Download") { model.cancelNotProtonSetupIfRunning() }
                             .buttonStyle(BSButtonStyle(kind: .danger))
                     } else {
-                        Button(model.installerState.notprotonAppFound ? "Update Latest NotProton" : "Download Latest NotProton") {
+                        Button(model.installerState.notprotonAppFound ? "4. Update NotProton" : "4. Download NotProton") {
                             model.startNotProtonDownload(openAfter: true)
                         }
-                        .buttonStyle(BSButtonStyle(kind: model.steamReady && !model.installerState.notprotonAppFound ? .primary : .secondary))
-                        .disabled(!model.installerState.notprotonSetupReady)
+                        .buttonStyle(BSButtonStyle(kind: (model.canInstallNotProtonStep && !model.installerState.notprotonAppFound) ? .primary : .secondary))
+                        .disabled(!model.canInstallNotProtonStep || !model.installerState.notprotonSetupReady)
                     }
 
                     if model.installerState.notprotonAppFound && !model.installerState.notprotonSteamHooked {
-                        Button("Open NotProton") { model.openNotProtonApp() }
-                            .buttonStyle(BSButtonStyle(kind: .primary))
+                        Button("4. Open NotProton") { model.openNotProtonApp() }
+                            .buttonStyle(BSButtonStyle(kind: model.canInstallNotProtonStep ? .primary : .secondary))
+                            .disabled(!model.canInstallNotProtonStep)
                     }
 
-                    if model.steamReady && model.installerState.notprotonSteamHooked && !model.installerState.steamDefaultIsBlacksmith {
-                        Button("Configure Steam Default") { model.requestInstallBlacksmith() }
-                            .buttonStyle(BSButtonStyle(kind: .primary))
-                            .disabled(model.installerBusy)
+                    if !model.installerState.steamDefaultIsBlacksmith {
+                        Button("5. Force Compatibility Layer") { model.requestInstallBlacksmith() }
+                            .buttonStyle(BSButtonStyle(kind: model.canForceCompatStep ? .primary : .secondary))
+                            .disabled(model.installerBusy || !model.canForceCompatStep)
                     }
                 }
             }
