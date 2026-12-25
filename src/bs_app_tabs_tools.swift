@@ -82,6 +82,11 @@ internal struct BSPatronsCatalogTab: View {
             return true
         }
 
+        // One-click Recommended First Patrons starter pack (Vulkan, DXVK, Display, GDI, Overlay)
+        if !model.starterPatronsInstalled || !model.starterPatronsStatus.isEmpty {
+            BSRecommendedFirstPatronsCard(model: model)
+        }
+
         // Search installed Patrons
         HStack(spacing: 10) {
             TextField("Filter installed Patrons by name, stem, or capability…", text: $searchText)
@@ -486,6 +491,11 @@ internal struct BSRuntimesTab: View {
             }
             .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        }
+
+        // Recommended First Patrons Setup Card (Vulkan, DXVK, Display, GDI, Overlay in one click)
+        if !model.starterPatronsInstalled || !model.starterPatronsStatus.isEmpty {
+            BSRecommendedFirstPatronsCard(model: model)
         }
 
         // Discovered Runner Shelves (strictly from App Data Root)
