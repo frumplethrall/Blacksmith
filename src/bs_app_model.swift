@@ -368,6 +368,7 @@ internal final class BSAppModel: ObservableObject {
     @Published var updatesError: String = ""
     @Published var updateTabAlerts: UInt32 = 0
     @Published var activeInstallKey: String = ""
+    @Published var starterPatronsStatus: String = ""
     @Published var customRepoInput: String = ""
     @Published var customRepoStatus: String = ""
     @Published var customRepoBusy: Bool = false
