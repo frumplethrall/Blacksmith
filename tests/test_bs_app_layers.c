@@ -51,12 +51,8 @@ static int file_contains(const char *path, const char *needle) {
 static void populate_mock_self_app(const char *self_app) {
     char p[768];
     const char *dirs[] = {
-        "Contents/Resources/runtime/bin/drv/aarch64-unix",
-        "Contents/Resources/runtime/bin/drv/aarch64-windows",
-        "Contents/Resources/runtime/bin/drv/i386-windows",
         "Contents/Resources/runtime/bin/arm64ec",
         "Contents/Resources/runtime/bin/i386",
-        "Contents/Resources/wine-setup/patches",
         "Contents/Resources/wine-setup/fex",
     };
     for (size_t i = 0u; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
@@ -66,14 +62,9 @@ static void populate_mock_self_app(const char *self_app) {
     const char *files[] = {
         "Contents/Resources/runtime/bin/bs_forge_ingress.so",
         "Contents/Resources/runtime/bin/blacksmith.bsmith",
-        "Contents/Resources/runtime/bin/drv/aarch64-unix/wineblacksmith.so",
-        "Contents/Resources/runtime/bin/drv/aarch64-windows/wineblacksmith.drv",
-        "Contents/Resources/runtime/bin/drv/i386-windows/wineblacksmith.drv",
         "Contents/Resources/runtime/bin/arm64ec/vulkan-1.dll",
         "Contents/Resources/runtime/bin/i386/vulkan-1.dll",
         "Contents/Resources/wine-setup/bs_setup_wine.py",
-        "Contents/Resources/wine-setup/bs_build_lsteamclient.py",
-        "Contents/Resources/wine-setup/patches/wine-series.txt",
         "Contents/Resources/wine-setup/fex/libwow64fex.so",
         "Contents/Resources/wine-setup/fex/libarm64ecfex.so",
         "Contents/Resources/wine-setup/fex/libwow64fex.dll",
@@ -170,6 +161,20 @@ int main(void) {
     (void)bs_os_mkdir_p(ldr_dir);
     (void)write_str(ldr_exe, "#!/bin/sh\nexit 0\n");
     (void)bs_os_chmod(ldr_exe, 0755u);
+    /* Stage Vineyard-cached wineblacksmith driver under AppData/Runners/drv/ */
+    const char *vdrv[3] = {
+        "Runners/drv/aarch64-unix/wineblacksmith.so",
+        "Runners/drv/aarch64-windows/wineblacksmith.drv",
+        "Runners/drv/i386-windows/wineblacksmith.drv",
+    };
+    for (size_t i = 0u; i < 3u; i++) {
+        char dp[640], dd[640];
+        snprintf(dp, sizeof(dp), "%s/%s", app_data, vdrv[i]);
+        snprintf(dd, sizeof(dd), "%s", dp);
+        char *sl = strrchr(dd, '/');
+        if (sl) { *sl = '\0'; (void)bs_os_mkdir_p(dd); }
+        (void)write_str(dp, "MOCK_VINEYARD_DRV");
+    }
 
     int rc_imp = bs_app_layers_import_wine_app(app_data, self_app, src_wine, err, sizeof(err));
     bs_app_wine_status_t wst2, wst3;
