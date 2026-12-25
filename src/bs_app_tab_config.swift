@@ -7,6 +7,8 @@ import SwiftUI
 
 internal struct BSConfigTab: View {
     @ObservedObject var model: BSAppModel
+    @State private var primaryFoldersOpen: Bool = false
+    @State private var derivedFoldersOpen: Bool = false
 
     private var hasAnyCustom: Bool { model.configFolders.contains(where: \.isCustom) }
     private var busySwitch: Bool {
@@ -83,10 +85,20 @@ internal struct BSConfigTab: View {
 
             BSHotkeysCard(model: model)
 
-            card {
-                Text("PRIMARY FOLDER LOCATIONS (HOT-CONFIGURABLE)")
-                    .font(.system(size: 11, weight: .bold)).foregroundStyle(BSTheme.textMuted)
-                ForEach(model.configFolders.filter(\.isPrimary)) { row in
+            let primaryRows = model.configFolders.filter(\.isPrimary)
+            let customPrimary = primaryRows.filter(\.isCustom).count
+            BSCollapsibleConfigSection(
+                title: "Primary Folder Locations",
+                subtitle: "Hot-configurable Blacksmith Data, Steam, and Prefix folders.",
+                isExpanded: $primaryFoldersOpen,
+                badges: {
+                    BSStatusBadge(
+                        text: customPrimary > 0 ? "\(customPrimary) CUSTOM" : "\(primaryRows.count) DEFAULTS",
+                        tone: customPrimary > 0 ? .warn : .sky
+                    )
+                }
+            ) {
+                ForEach(primaryRows) { row in
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 8) {
@@ -109,10 +121,14 @@ internal struct BSConfigTab: View {
                 }
             }
 
-            card {
-                Text("DERIVED MANAGED FOLDERS (FOLLOW BLACKSMITH FOLDER LOCATION)")
-                    .font(.system(size: 11, weight: .bold)).foregroundStyle(BSTheme.textMuted)
-                ForEach(model.configFolders.filter { !$0.isPrimary }) { row in
+            let derivedRows = model.configFolders.filter { !$0.isPrimary }
+            BSCollapsibleConfigSection(
+                title: "Derived Managed Folders",
+                subtitle: "Subfolders that automatically follow your Blacksmith Folder location.",
+                isExpanded: $derivedFoldersOpen,
+                badges: { BSMonoPill(text: "\(derivedRows.count) folders", fg: BSTheme.textSecondary) }
+            ) {
+                ForEach(derivedRows) { row in
                     HStack(spacing: 10) {
                         Text(row.label).font(.system(size: 12.5, weight: .medium)).foregroundStyle(BSTheme.textPrimary)
                         BSMonoPill(text: row.displayValue, fg: BSTheme.textSecondary)
@@ -124,5 +140,45 @@ internal struct BSConfigTab: View {
                 }
             }
         }
+    }
+}
+
+private struct BSCollapsibleConfigSection<Badges: View, Content: View>: View {
+    let title: String
+    let subtitle: String
+    @Binding var isExpanded: Bool
+    @ViewBuilder let badges: () -> Badges
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { isExpanded.toggle() } label: {
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text(title).font(.system(size: 14, weight: .bold)).foregroundStyle(BSTheme.textPrimary)
+                            badges()
+                        }
+                        Text(subtitle).font(.system(size: 11.5)).foregroundStyle(BSTheme.textSecondary)
+                    }
+                    Spacer(minLength: 8)
+                    Text(isExpanded ? "Hide ▾" : "Show ▸")
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(BSTheme.sky)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(BSTheme.bgElevated)
+                        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusSm).stroke(BSTheme.borderDefault, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusSm))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if isExpanded {
+                Rectangle().fill(BSTheme.borderSubtle).frame(height: 1)
+                content()
+            }
+        }
+        .padding(14).background(BSTheme.bgPanel)
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
     }
 }
