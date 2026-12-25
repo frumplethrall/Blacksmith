@@ -4,7 +4,7 @@
 
 This repository is also the home of the canonical **[Blacksmith Official Masterlist](masterlist.json)** (`masterlist.json`), which keeps Blacksmith App, Forge Runtime, Developer SDK, all 11 official Patrons, Shelves, and Casts verified and up to date straight from GitHub Releases.
 
-- **Current App Version:** `0.1.8.2` (4-part `M.A.F.P` versioning)
+- **Current App Version:** `0.1.9.0` (4-part `M.A.F.P` versioning)
 - **Target Platform:** Apple Silicon macOS (arm64, Metal 4)
 - **Zero Copyleft Bundling:** Ships **zero** LGPL-2.1 Wine binaries and **zero** GPL-3.0 NotProton binaries—both download unmodified from their official upstream releases on user setup.
 
