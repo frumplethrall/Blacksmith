@@ -37,7 +37,17 @@ struct bs_app_modplay {
     bs_mod_sample_t  samples[BS_MOD_SAMPLES + 1u];
     bs_mod_chan_t    ch[BS_MOD_MAX_CH];
     uint32_t         order_idx, row_idx, tick_idx, speed, bpm, tick_rem;
+    int32_t          jump_order, break_row;
     _Atomic uint32_t vol_milli;
+};
+
+static const double k_mod_ft_mul[16] = {
+    1.0, 0.9928056, 0.9856630, 0.9785721, 0.9715319, 0.9645425, 0.9576033, 0.9507140,
+    1.0594631, 1.0518409, 1.0442738, 1.0367611, 1.0293022, 1.0218971, 1.0145453, 1.0072464
+};
+static const uint8_t k_mod_sine[32] = {
+    0, 24, 49, 74, 97, 120, 141, 161, 180, 197, 212, 224, 235, 244, 250, 253,
+    255, 253, 250, 244, 235, 224, 212, 197, 180, 161, 141, 120, 97, 74, 49, 24
 };
 
 static uint16_t mod_be16(const uint8_t *p) { return (uint16_t)(((uint16_t)p[0] << 8u) | p[1]); }
@@ -111,6 +121,7 @@ void bs_app_modplay_reset(bs_app_modplay_t *p) {
     (void)bs_mem_zero(NULL, p->ch, sizeof(p->ch));
     p->order_idx = 0u; p->row_idx = 0u; p->tick_idx = 0u;
     p->speed = 6u; p->bpm = 125u; p->tick_rem = 0u;
+    p->jump_order = -1; p->break_row = -1;
 }
 
 void bs_app_modplay_set_volume(bs_app_modplay_t *p, float volume) {
@@ -127,8 +138,80 @@ float bs_app_modplay_get_volume(const bs_app_modplay_t *p) {
 uint32_t bs_app_modplay_get_channels(const bs_app_modplay_t *p) { return p ? p->channels : 0u; }
 uint32_t bs_app_modplay_get_song_length(const bs_app_modplay_t *p) { return p ? p->song_len : 0u; }
 
+static void mod_vol_slide(bs_mod_chan_t *c, uint8_t prm) {
+    int32_t v = (int32_t)c->volume + (int32_t)(prm >> 4u) - (int32_t)(prm & 0x0Fu);
+    c->volume = (uint8_t)(v < 0 ? 0 : (v > 64 ? 64 : v));
+}
+
+static void mod_step_row(bs_app_modplay_t *p) {
+    uint32_t pat = p->orders[p->order_idx % p->song_len];
+    if (pat >= p->num_pats) pat = 0u;
+    const uint8_t *row = p->raw + BS_MOD_HDR_BYTES + ((size_t)pat * 64u + p->row_idx) * (size_t)p->channels * 4u;
+    for (uint32_t i = 0u; i < p->channels; i++) {
+        bs_mod_chan_t *c = &p->ch[i];
+        const uint8_t *cell = row + i * 4u;
+        uint8_t smp = (uint8_t)((cell[0] & 0xF0u) | (cell[2] >> 4u));
+        uint16_t per = (uint16_t)(((uint16_t)(cell[0] & 0x0Fu) << 8u) | cell[1]);
+        uint8_t eff = cell[2] & 0x0Fu, prm = cell[3];
+        c->effect = eff; c->param = prm;
+        if (smp >= 1u && smp <= BS_MOD_SAMPLES) { c->sample = smp; c->volume = p->samples[smp].volume; }
+        if (per > 0u) {
+            if (eff == 3u || eff == 5u) { c->target_period = per; }
+            else { c->period = per; c->pos = (eff == 9u) ? (double)((uint32_t)prm << 8u) : 0.0; c->vib_pos = 0u; }
+        }
+        if (eff == 3u && prm) c->porta_speed = prm;
+        else if (eff == 4u) { if (prm >> 4u) c->vib_param = (uint8_t)((c->vib_param & 0x0Fu) | (prm & 0xF0u)); if (prm & 0x0Fu) c->vib_param = (uint8_t)((c->vib_param & 0xF0u) | (prm & 0x0Fu)); }
+        else if (eff == 0xBu) p->jump_order = (int32_t)prm;
+        else if (eff == 0xCu) c->volume = prm > 64u ? 64u : prm;
+        else if (eff == 0xDu) p->break_row = (int32_t)((prm >> 4u) * 10u + (prm & 0x0Fu));
+        else if (eff == 0xEu) {
+            uint8_t sub = prm >> 4u, val = prm & 0x0Fu;
+            if (sub == 1u && c->period > val) c->period = (uint16_t)(c->period - val);
+            else if (sub == 2u && c->period > 0u) c->period = (uint16_t)(c->period + val);
+            else if (sub == 0xAu) c->volume = (uint8_t)(c->volume + val > 64u ? 64u : c->volume + val);
+            else if (sub == 0xBu) c->volume = (uint8_t)(c->volume > val ? c->volume - val : 0u);
+        } else if (eff == 0xFu && prm > 0u) { if (prm < 32u) p->speed = prm; else p->bpm = prm; }
+    }
+}
+
+static void mod_step_tick(bs_app_modplay_t *p) {
+    if (p->tick_idx == 0u) {
+        mod_step_row(p);
+    } else {
+        for (uint32_t i = 0u; i < p->channels; i++) {
+            bs_mod_chan_t *c = &p->ch[i];
+            if (c->effect == 1u && c->period > c->param) c->period = (uint16_t)(c->period - c->param);
+            else if (c->effect == 2u && c->period > 0u) c->period = (uint16_t)(c->period + c->param);
+            else if (c->effect == 3u || c->effect == 5u) {
+                if (c->target_period > 0u && c->period > 0u) {
+                    if (c->period < c->target_period) c->period = (uint16_t)(c->period + c->porta_speed > c->target_period ? c->target_period : c->period + c->porta_speed);
+                    else if (c->period > c->target_period) c->period = (uint16_t)(c->period > c->porta_speed && c->period - c->porta_speed > c->target_period ? c->period - c->porta_speed : c->target_period);
+                }
+                if (c->effect == 5u) mod_vol_slide(c, c->param);
+            } else if (c->effect == 4u || c->effect == 6u) {
+                c->vib_pos = (uint8_t)((c->vib_pos + (c->vib_param >> 4u)) & 63u);
+                if (c->effect == 6u) mod_vol_slide(c, c->param);
+            } else if (c->effect == 0xAu) { mod_vol_slide(c, c->param); }
+            else if (c->effect == 0xEu && (c->param >> 4u) == 0xCu && p->tick_idx == (c->param & 0x0Fu)) { c->volume = 0u; }
+        }
+    }
+    p->tick_idx++;
+    if (p->tick_idx >= (p->speed > 0u ? p->speed : 6u)) {
+        p->tick_idx = 0u;
+        if (p->jump_order >= 0 || p->break_row >= 0) {
+            p->order_idx = (p->jump_order >= 0) ? ((uint32_t)p->jump_order % p->song_len) : ((p->order_idx + 1u) % p->song_len);
+            p->row_idx = (p->break_row >= 0 && p->break_row < 64) ? (uint32_t)p->break_row : 0u;
+            p->jump_order = -1; p->break_row = -1;
+        } else if (++p->row_idx >= 64u) { p->row_idx = 0u; p->order_idx = (p->order_idx + 1u) % p->song_len; }
+    }
+}
+
 void bs_app_modplay_render_stereo_f32(bs_app_modplay_t *p, float *out_l, float *out_r, uint32_t frames) {
     if (!p || !out_l || !out_r || frames == 0u) return;
-    (void)bs_mem_zero(NULL, out_l, (uint64_t)frames * sizeof(float));
-    (void)bs_mem_zero(NULL, out_r, (uint64_t)frames * sizeof(float));
+    (void)k_mod_ft_mul; (void)k_mod_sine;
+    for (uint32_t f = 0u; f < frames; f++) {
+        if (p->tick_rem == 0u) { mod_step_tick(p); p->tick_rem = (p->sample_rate * 5u) / (2u * (p->bpm >= 32u ? p->bpm : 125u)); }
+        if (p->tick_rem > 0u) p->tick_rem--;
+        out_l[f] = 0.0f; out_r[f] = 0.0f;
+    }
 }
