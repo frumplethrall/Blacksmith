@@ -315,6 +315,79 @@ static int ly_has_xcode_clt(void) {
     return (bs_os_run_quiet(xc_argv) == 0) ? 1 : 0;
 }
 
+static void ly_append_csv(char *dst, size_t cap, const char *tok) {
+    if (!dst || cap == 0u || !tok || !tok[0]) return;
+    size_t len = strlen(dst), tlen = strlen(tok);
+    size_t sep = (len > 0u) ? 2u : 0u;
+    if (len + sep + tlen >= cap) return;
+    if (sep) { (void)bs_mem_copy(NULL, dst + len, cap - len, ", ", 2u); len += 2u; }
+    (void)bs_mem_copy(NULL, dst + len, cap - len, tok, tlen);
+    dst[len + tlen] = '\0';
+}
+
+static int ly_bison_v3(const char *path) {
+    if (!path || !path[0] || !bs_os_path_executable(path)) return 0;
+    const char *argv[3] = { path, "--version", NULL };
+    char buf[256];
+    (void)bs_mem_zero(NULL, buf, sizeof(buf));
+    size_t got = 0u;
+    if (bs_os_run_capture(argv, 3000u, buf, sizeof(buf), &got) != 0 || got == 0u) return 0;
+    const char *p = strstr(buf, "GNU Bison)");
+    p = p ? (p + 10) : buf;
+    while (*p && (*p < '0' || *p > '9')) p++;
+    uint32_t maj = 0u;
+    while (*p >= '0' && *p <= '9' && maj < 1000u) {
+        maj = maj * 10u + (uint32_t)(*p - '0');
+        p++;
+    }
+    return (maj >= 3u) ? 1 : 0;
+}
+
+static int ly_has_brew_lib(const char *prefix, const char *soname) {
+    char p[512];
+    return (snprintf(p, sizeof(p), "%s/lib/%s", prefix, soname) < (int)sizeof(p) &&
+            bs_os_path_exists(p)) ? 1 : 0;
+}
+
+static void ly_probe_wine_deps(bs_app_wine_status_t *out) {
+    static const struct { const char *brew; const char *prefix; } kBrews[2] = {
+        { "/opt/homebrew/bin/brew", "/opt/homebrew" },
+        { "/usr/local/bin/brew",    "/usr/local" },
+    };
+    const char *prefix = bs_os_path_exists("/opt/homebrew/lib") ? "/opt/homebrew" : "/usr/local";
+    for (size_t i = 0u; i < 2u; i++) {
+        if (bs_os_path_executable(kBrews[i].brew)) {
+            out->brew_ready = 1;
+            ly_copy(out->brew_bin, sizeof(out->brew_bin), kBrews[i].brew);
+            prefix = kBrews[i].prefix;
+            break;
+        }
+    }
+    char p[512];
+    if ((snprintf(p, sizeof(p), "%s/opt/bison/bin/bison", prefix) < (int)sizeof(p) && ly_bison_v3(p)) ||
+        (snprintf(p, sizeof(p), "%s/bin/bison", prefix) < (int)sizeof(p) && ly_bison_v3(p))) {
+        out->bison_ready = 1;
+    } else {
+        ly_append_csv(out->missing_wine_deps, sizeof(out->missing_wine_deps), "bison");
+    }
+    if ((snprintf(p, sizeof(p), "%s/bin/pkg-config", prefix) < (int)sizeof(p) && bs_os_path_executable(p)) ||
+        (snprintf(p, sizeof(p), "%s/bin/pkgconf", prefix) < (int)sizeof(p) && bs_os_path_executable(p))) {
+        out->pkgconf_ready = 1;
+    } else {
+        ly_append_csv(out->missing_wine_deps, sizeof(out->missing_wine_deps), "pkgconf");
+    }
+    int has_ft  = ly_has_brew_lib(prefix, "libfreetype.6.dylib");
+    int has_tls = ly_has_brew_lib(prefix, "libgnutls.30.dylib");
+    int has_sdl = ly_has_brew_lib(prefix, "libSDL2-2.0.0.dylib");
+    if (!has_ft)  ly_append_csv(out->missing_wine_deps, sizeof(out->missing_wine_deps), "freetype");
+    if (!has_tls) ly_append_csv(out->missing_wine_deps, sizeof(out->missing_wine_deps), "gnutls");
+    if (!has_sdl) ly_append_csv(out->missing_wine_deps, sizeof(out->missing_wine_deps), "sdl2");
+    out->wine_libs_ready  = (has_ft && has_tls && has_sdl) ? 1 : 0;
+    out->media_libs_ready = (ly_has_brew_lib(prefix, "libgstreamer-1.0.0.dylib") &&
+                             ly_has_brew_lib(prefix, "libavcodec.dylib") &&
+                             ly_has_brew_lib(prefix, "libusb-1.0.0.dylib")) ? 1 : 0;
+}
+
 int bs_app_layers_probe_wine(const char *app_data_dir, const char *self_app_path,
                              bs_app_wine_status_t *out) {
     if (!out) return BS_APP_ERR_INVALID;
@@ -368,6 +441,7 @@ int bs_app_layers_probe_wine(const char *app_data_dir, const char *self_app_path
     }
     out->clang_ready      = ly_has_xcode_clt();
     out->llvm_mingw_ready = ly_find_llvm_mingw(cfg.dirs[BS_CONFIG_DIR_CACHE], out->llvm_mingw_bin, sizeof(out->llvm_mingw_bin));
+    ly_probe_wine_deps(out);
     return BS_APP_OK;
 }
 
