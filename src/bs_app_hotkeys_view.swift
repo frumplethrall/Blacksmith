@@ -1,6 +1,6 @@
 /*
  * BlacksmithApp/src/bs_app_hotkeys_view.swift
- * Dynamic Nibbler & Profiler HUD Hotkey Recorder card (Tab 04).
+ * Dynamic Nibbler & Profiler HUD Hotkey Recorder card (Tab 08 Config).
  *
  * Reads and persists `hotkeys.conf` strictly through `blacksmith.bsmith`
  * (`bs_shopkeep_hotkeys_*`). Active games reload changes live every ~2 seconds.
