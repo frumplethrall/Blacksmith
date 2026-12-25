@@ -12,6 +12,7 @@
 #include "bs_app_diagnostics.h"
 #include "bs_app_installer.h"
 #include "bs_app_layers.h"
+#include "bs_app_modplay.h"
 #include "bs_app_patrons.h"
 #include "bs_app_runtime.h"
 #include "bs_app_selftest.h"
