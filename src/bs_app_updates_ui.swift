@@ -98,6 +98,22 @@ internal extension BSAppModel {
         updateItems.filter { $0.kind == BS_APP_UPD_CAST }
     }
 
+    var masterlistShelvesAndCasts: [BSUpdateItem] {
+        masterlistShelves + masterlistCasts
+    }
+
+    var shelvesMasterlistUpdateCount: Int {
+        masterlistShelvesAndCasts.filter(\.updateAvailable).count
+    }
+
+    var hasShelvesMasterlistUpdateAlert: Bool {
+        shelvesMasterlistUpdateCount > 0 || (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_SHELVES)) != 0
+    }
+
+    var shelvesMasterlistPendingItems: [BSUpdateItem] {
+        masterlistShelvesAndCasts.filter { $0.compatible && (!$0.installed || $0.updateAvailable) }
+    }
+
     func updateInfoForPatron(_ stem: String) -> BSUpdateItem? {
         updateItems.first(where: { $0.kind == BS_APP_UPD_PATRON && $0.id == stem })
     }
@@ -116,7 +132,7 @@ internal extension BSAppModel {
                 || !installerState.bundledRuntimeReady
                 || !wineStatus.bridgeSynced
         case .shelves:
-            return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_SHELVES)) != 0
+            return hasShelvesMasterlistUpdateAlert
         case .stores:
             return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_STORES)) != 0
                 || !steamReady
@@ -384,6 +400,63 @@ internal extension BSAppModel {
         }
     }
 
+    func installAllShelvesAndCasts() {
+        if !activeInstallKey.isEmpty { return }
+        let pending = shelvesMasterlistPendingItems
+        if pending.isEmpty {
+            showToast("All official Shelves & Casts are already up to date.", canUndo: false)
+            return
+        }
+        activeInstallKey = "all-shelves-casts"
+        showToast("Installing \(pending.count) official Shelf/Cast package(s)…", canUndo: false)
+        let ad = appDataDir
+        let sa = selfAppPath
+        DispatchQueue.global(qos: .userInitiated).async(group: opGroup) { [weak self] in
+            var installed: [String] = []
+            var failed: [String] = []
+            for item in pending {
+                var ok = false
+                var msg = ""
+                if let buf = appAllocZeroed(CChar.self, count: 512) {
+                    defer { bs_mem_host_free(nil, buf) }
+                    let rc: Int32 = ad.withCString { adPtr in
+                        sa.withCString { saPtr in
+                            item.id.withCString { idPtr in
+                                bs_app_updates_install(adPtr, saPtr, item.kind, idPtr, nil, nil, buf, 512)
+                            }
+                        }
+                    }
+                    ok = (rc == 0)
+                    msg = String(cString: buf)
+                }
+                if ok {
+                    installed.append(item.name)
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, !self.terminating else { return }
+                        self.refreshAllSync()
+                    }
+                } else {
+                    failed.append(msg.isEmpty ? item.name : "\(item.name) (\(msg))")
+                }
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.terminating else { return }
+                self.activeInstallKey = ""
+                self.refreshAllSync()
+                let summary: String
+                if failed.isEmpty {
+                    summary = "Installed \(installed.count) Shelf/Cast package(s): \(installed.joined(separator: ", "))"
+                } else if installed.isEmpty {
+                    summary = "Shelves & Casts install failed: \(failed.joined(separator: "; "))"
+                } else {
+                    summary = "Installed \(installed.joined(separator: ", ")); failed: \(failed.joined(separator: "; "))"
+                }
+                self.showToast(self.redactHome(summary), canUndo: false)
+                self.checkUpdatesAsync(silent: true)
+            }
+        }
+    }
+
     func validateCustomRepo() {
         let trimmed = customRepoInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !customRepoBusy else { return }
@@ -436,6 +509,29 @@ internal struct BSYellowAlertBadge: View {
             .background(BSTheme.statusWarn)
             .clipShape(Circle())
             .help("Update available or setup action required")
+    }
+}
+
+internal struct BSMasterlistButton: View {
+    let title: String
+    let hasAlert: Bool
+    let helpText: String
+    var kind: BSButtonKind = .secondary
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title)
+                if hasAlert { BSYellowAlertBadge() }
+            }
+        }
+        .buttonStyle(BSButtonStyle(kind: kind))
+        .overlay(
+            RoundedRectangle(cornerRadius: BSTheme.radiusMd)
+                .stroke({ if hasAlert, case .secondary = kind { return BSTheme.statusWarn }; return Color.clear }(), lineWidth: 1)
+        )
+        .help(helpText)
     }
 }
 
