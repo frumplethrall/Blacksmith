@@ -139,7 +139,7 @@ internal extension BSAppModel {
                 || !installerState.bundledRuntimeReady
                 || !wineStatus.bridgeSynced
         case .shelves:
-            return hasShelvesMasterlistUpdateAlert || shelves.isEmpty
+            return hasShelvesMasterlistUpdateAlert || !starterShelvesInstalled
         case .stores:
             return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_STORES)) != 0
                 || !steamReady
@@ -319,6 +319,7 @@ internal extension BSAppModel {
         [
             BSStarterPatronSpec(id: "vk", label: "Vulkan"),
             BSStarterPatronSpec(id: "dxvk", label: "DXVK"),
+            BSStarterPatronSpec(id: "vkd3d", label: "DX12 (VKD3D)"),
             BSStarterPatronSpec(id: "display", label: "Display"),
             BSStarterPatronSpec(id: "gdi", label: "GDI"),
             BSStarterPatronSpec(id: "overlay", label: "Overlay"),
@@ -391,6 +392,7 @@ internal extension BSAppModel {
                 guard let self, !self.terminating else { return }
                 self.activeInstallKey = ""
                 self.refreshAllSync()
+                if !self.conflicts.isEmpty { self.autoFixBootOrder() }
                 let summary: String
                 if failed.isEmpty {
                     summary = "Installed \(installed.count) recommended first Patron(s): \(installed.joined(separator: ", "))"
@@ -450,6 +452,7 @@ internal extension BSAppModel {
                 guard let self, !self.terminating else { return }
                 self.activeInstallKey = ""
                 self.refreshAllSync()
+                if !self.conflicts.isEmpty { self.autoFixBootOrder() }
                 let summary: String
                 if failed.isEmpty {
                     summary = "Installed \(installed.count) Shelf/Cast package(s): \(installed.joined(separator: ", "))"
@@ -537,6 +540,7 @@ internal extension BSAppModel {
                 guard let self, !self.terminating else { return }
                 self.activeInstallKey = ""
                 self.refreshAllSync()
+                if !self.conflicts.isEmpty { self.autoFixBootOrder() }
                 let summary = failed.isEmpty
                     ? "Installed \(installed.count) recommended Shelf package(s): \(installed.joined(separator: ", "))"
                     : (installed.isEmpty ? "Starter Shelves install failed: \(failed.joined(separator: "; "))" : "Installed \(installed.joined(separator: ", ")); failed: \(failed.joined(separator: "; "))")
@@ -940,8 +944,8 @@ internal struct BSRecommendedFirstPatronsCard: View {
                 )
             }
             Text(model.techDetails
-                 ? "Install Vulkan, DXVK, Display, GDI, and Overlay in one click from GitHub Releases so games have graphics translation, native window presentation, and the in-game HUD ready out of the box."
-                 : "Installs the five essential plugins—Vulkan, DXVK, Display, GDI, and Overlay—in one click so games get fast graphics, proper Mac windows, and the in-game HUD right away.")
+                 ? "Install Vulkan, DXVK, VKD3D (DX12), Display, GDI, and Overlay in one click from GitHub Releases so games have graphics translation, native window presentation, and the in-game HUD ready out of the box."
+                 : "Installs the six essential plugins—Vulkan, DXVK, DirectX 12, Display, GDI, and Overlay—in one click so DirectX 9–12 and Vulkan games get fast graphics, proper Mac windows, and the in-game HUD right away.")
                 .font(.system(size: 12))
                 .foregroundStyle(BSTheme.textSecondary)
             HStack(spacing: 6) {
@@ -983,13 +987,14 @@ internal struct BSRecommendedFirstShelvesCard: View {
         let total = model.starterShelfSpecs.count
         let done = model.starterShelvesInstalledCount
         let busy = (model.activeInstallKey == "starter-shelves")
+        let needsStarter = !model.starterShelvesInstalled
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                if model.shelves.isEmpty { BSYellowAlertBadge() }
+                if needsStarter { BSYellowAlertBadge() }
                 VStack(alignment: .leading, spacing: 3) {
                     Text("RECOMMENDED FIRST SHELVES")
                         .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(model.shelves.isEmpty ? BSTheme.statusWarn : BSTheme.sky)
+                        .foregroundStyle(needsStarter ? BSTheme.statusWarn : BSTheme.sky)
                     Text("Runtime & Storefront Starter Shelves")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(BSTheme.textPrimary)
@@ -1002,7 +1007,7 @@ internal struct BSRecommendedFirstShelvesCard: View {
             }
             Text(model.techDetails
                  ? "Install shelf_mono (Wine-Mono 11.3.0) and shelf_steam (Steamworks Bridge) from frumplethrall/Blacksmith.shelves into \(model.displayPath(model.shelvesDir))."
-                 : "No Shelves are installed yet. Add Wine-Mono (.NET) and the Steamworks Bridge in one click so Windows launchers, C# games, and Steam features work smoothly right out of the box.")
+                 : "Add Wine-Mono (.NET) and the Steamworks Bridge in one click so Windows launchers, C# games, and Steam features work smoothly right out of the box.")
                 .font(.system(size: 12))
                 .foregroundStyle(BSTheme.textSecondary)
             HStack(spacing: 6) {
@@ -1032,9 +1037,9 @@ internal struct BSRecommendedFirstShelvesCard: View {
         .padding(14)
         .background(BSTheme.bgPanel)
         .overlay(alignment: .leading) {
-            Rectangle().fill(model.starterShelvesInstalled ? BSTheme.statusOk : (model.shelves.isEmpty ? BSTheme.statusWarn : BSTheme.sky)).frame(width: 3)
+            Rectangle().fill(model.starterShelvesInstalled ? BSTheme.statusOk : BSTheme.statusWarn).frame(width: 3)
         }
-        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(model.shelves.isEmpty ? BSTheme.statusWarn.opacity(0.6) : BSTheme.borderDefault, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(needsStarter ? BSTheme.statusWarn.opacity(0.6) : BSTheme.borderDefault, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
     }
 }

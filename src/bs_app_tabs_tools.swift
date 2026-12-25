@@ -45,7 +45,7 @@ internal struct BSPatronsCatalogTab: View {
             }
         }
 
-        // One-click Recommended First Patrons starter pack (Vulkan, DXVK, Display, GDI, Overlay)
+        // One-click Recommended First Patrons starter pack (Vulkan, DXVK, DX12, Display, GDI, Overlay)
         if !model.starterPatronsInstalled || !model.starterPatronsStatus.isEmpty {
             BSRecommendedFirstPatronsCard(model: model)
         }
@@ -707,7 +707,7 @@ internal struct BSShelvesTab: View {
             }
         }
 
-        if model.shelves.isEmpty || !model.starterShelvesStatus.isEmpty {
+        if !model.starterShelvesInstalled || !model.starterShelvesStatus.isEmpty {
             BSRecommendedFirstShelvesCard(model: model)
         }
 
