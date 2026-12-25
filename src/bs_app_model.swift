@@ -335,12 +335,7 @@ internal final class BSAppModel: ObservableObject {
     internal var testBuildProcess: Process? = nil
     @Published var shelves: [BSShelfRow] = []
     @Published var casts: [BSCastRow] = []
-    @Published var runnerLaunchBusy: Bool = false
-    @Published var runnerLaunchRunnerId: String = ""
-    @Published var runnerLaunchExePath: String = ""
-    @Published var runnerLaunchArgs: String = ""
-    @Published var runnerLaunchStatus: String = ""
-    @Published var runnerLaunchLog: String = ""
+    @Published var runnerLaunch = BSRunnerLaunchState()
     @Published var wineStatus = BSWineStatus()
     @Published var wineSetupBusy: Bool = false
     @Published var wineSetupLog: String = ""

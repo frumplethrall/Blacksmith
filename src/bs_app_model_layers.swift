@@ -98,6 +98,15 @@ internal struct BSWineSetupProgress: Equatable {
     }
 }
 
+internal struct BSRunnerLaunchState: Equatable {
+    var busy: Bool = false
+    var runnerId: String = ""
+    var exePath: String = ""
+    var args: String = ""
+    var status: String = ""
+    var log: String = ""
+}
+
 internal struct BSAutoSetupState: Equatable {
     var running: Bool = false
     var completed: Bool = false
@@ -496,7 +505,7 @@ extension BSAppModel {
         let rc = appDataDir.withCString { bs_app_layers_ensure_native_runner_shelf($0, errBuf, 256) }
         if rc == BS_APP_OK.rawValue {
             reloadShelves()
-            if runnerLaunchRunnerId.isEmpty { runnerLaunchRunnerId = "shelf_native_darwin" }
+            if runnerLaunch.runnerId.isEmpty { runnerLaunch.runnerId = "shelf_native_darwin" }
             showToast("Registered Native macOS runner shelf (shelf_native_darwin)", canUndo: false)
         } else {
             showToast((errBuf[0] != 0) ? String(cString: errBuf) : "Failed to register native runner", canUndo: false)
@@ -508,10 +517,10 @@ extension BSAppModel {
         panel.title = "Choose Executable to Launch"
         panel.canChooseFiles = true; panel.canChooseDirectories = false; panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        runnerLaunchExePath = url.path
+        runnerLaunch.exePath = url.path
         let isExe = url.lastPathComponent.lowercased().hasSuffix(".exe")
         if let pick = shelves.filter({ $0.kind == "runner" }).first(where: { isExe ? !$0.abi.contains("darwin_arm64") : $0.abi.contains("darwin_arm64") }) {
-            runnerLaunchRunnerId = pick.id
+            runnerLaunch.runnerId = pick.id
         }
     }
 
@@ -527,20 +536,20 @@ extension BSAppModel {
     }
 
     func launchExecutableWithRunner() {
-        guard requireEngineFirst("launch an executable"), !runnerLaunchBusy, !terminating else { return }
+        guard requireEngineFirst("launch an executable"), !runnerLaunch.busy, !terminating else { return }
         let runners = shelves.filter { $0.kind == "runner" }
-        guard let shelf = runners.first(where: { $0.id == runnerLaunchRunnerId }) ?? runners.first else {
-            runnerLaunchStatus = "No Runner Shelf installed — register Native macOS or install Wine above."; return
+        guard let shelf = runners.first(where: { $0.id == runnerLaunch.runnerId }) ?? runners.first else {
+            runnerLaunch.status = "No Runner Shelf installed — register Native macOS or install Wine above."; return
         }
-        let exe = runnerLaunchExePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !exe.isEmpty else { runnerLaunchStatus = "Choose an executable first."; return }
-        let isNative = shelf.abi.contains("darwin_arm64"), args = splitLaunchArgs(runnerLaunchArgs)
+        let exe = runnerLaunch.exePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !exe.isEmpty else { runnerLaunch.status = "Choose an executable first."; return }
+        let isNative = shelf.abi.contains("darwin_arm64"), args = splitLaunchArgs(runnerLaunch.args)
         let ad = appDataDir, sa = selfAppPath, sid = shelf.id, title = shelf.title
         let runsDir = logsDir.isEmpty ? "" : "\(logsDir)/runs"
         let logFile = runsDir.isEmpty ? "" : "\(runsDir)/custom_launch.log"
-        runnerLaunchBusy = true; runnerLaunchStatus = "Launching with \(title)…"; runnerLaunchLog = ""
+        runnerLaunch.busy = true; runnerLaunch.status = "Launching with \(title)…"; runnerLaunch.log = ""
 
-        DispatchQueue.global(qos: .userInitiated).async(group: opGroup) {
+        DispatchQueue.global(qos: .userInitiated).async(group: opGroup) { [weak self] in
             if !logFile.isEmpty {
                 runsDir.withCString { _ = bs_os_mkdir_p($0) }
                 logFile.withCString { _ = bs_os_unlink($0) }
@@ -549,18 +558,18 @@ extension BSAppModel {
             for a in args {
                 let utf = Array(a.utf8)
                 if let p = appAllocZeroed(CChar.self, count: utf.count + 1) {
-                    if !utf.isEmpty { utf.withUnsafeBytes { _ = bs_mem_copy(nil, p, utf.count + 1, $0.baseAddress, utf.count) } }
+                    if !utf.isEmpty { utf.withUnsafeBytes { _ = bs_mem_copy(nil, p, UInt64(utf.count + 1), $0.baseAddress, UInt64(utf.count)) } }
                     bufs.append(p)
                 }
             }
             defer { for p in bufs { bs_mem_host_free(nil, p) } }
-            var cPtrs: [UnsafePointer<CChar>?] = bufs.map { UnsafePointer($0) }
+            let cPtrs: [UnsafePointer<CChar>?] = bufs.map { UnsafePointer($0) }
             guard let errBuf = appAllocZeroed(CChar.self, count: 256) else { return }
             defer { bs_mem_host_free(nil, errBuf) }
             var exitCode: Int32 = -1
             let rc: Int32 = ad.withCString { adP in sa.withCString { saP in sid.withCString { sidP in
                 exe.withCString { exeP in logFile.withCString { logP in
-                    cPtrs.withUnsafeMutableBufferPointer { buf in
+                    cPtrs.withUnsafeBufferPointer { buf in
                         var req = bs_app_launch_req_t()
                         req.app_data_dir = adP; req.self_app_path = saP; req.runner_id = sidP
                         req.executable_path = exeP; req.args = buf.baseAddress; req.arg_count = UInt32(bufs.count)
@@ -575,10 +584,10 @@ extension BSAppModel {
                 captured = String(decoding: Data(bytes: raw, count: rlen), as: UTF8.self)
                 bs_mem_host_free(nil, raw)
             }
-            Task { @MainActor [weak self] in
+            Task { @MainActor in
                 guard let self else { return }
-                self.runnerLaunchBusy = false; self.runnerLaunchLog = captured
-                self.runnerLaunchStatus = (rc == BS_APP_OK.rawValue)
+                self.runnerLaunch.busy = false; self.runnerLaunch.log = captured
+                self.runnerLaunch.status = (rc == BS_APP_OK.rawValue)
                     ? "Exited with code \(exitCode) (\(title))."
                     : (errMsg.isEmpty ? "Launch failed (rc=\(rc))." : errMsg)
             }
