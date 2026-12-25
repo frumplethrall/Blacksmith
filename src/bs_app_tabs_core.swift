@@ -103,7 +103,7 @@ private struct BSCommandBar: View {
                 get: { model.techDetails },
                 set: { model.setTechDetails($0) }
             )) {
-                Text("Technical Details")
+                Text("Developer")
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(BSTheme.textSecondary)
             }

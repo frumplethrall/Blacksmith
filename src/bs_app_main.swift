@@ -381,7 +381,7 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
         let appMenu = NSMenu(title: "Blacksmith")
         appMenu.addItem(makeItem("About Blacksmith", action: #selector(onMenuAbout(_:)), key: ""))
         appMenu.addItem(.separator())
-        appMenu.addItem(makeItem("Toggle Technical Details", action: #selector(onMenuToggleTech(_:)), key: "t"))
+        appMenu.addItem(makeItem("Toggle Developer", action: #selector(onMenuToggleTech(_:)), key: "t"))
         appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(title: "Quit Blacksmith", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         appItem.submenu = appMenu
@@ -410,7 +410,7 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
         // View Menu
         let viewItem = NSMenuItem()
         let viewMenu = NSMenu(title: "View")
-        viewMenu.addItem(makeItem("Show Technical Details", action: #selector(onMenuToggleTech(_:)), key: ""))
+        viewMenu.addItem(makeItem("Show Developer", action: #selector(onMenuToggleTech(_:)), key: ""))
         viewMenu.addItem(makeItem("Toggle Patron Inspector", action: #selector(onMenuToggleInspector(_:)), key: ""))
         viewMenu.addItem(makeItem("Show Architecture Overview", action: #selector(onMenuShowGuide(_:)), key: ""))
         viewItem.submenu = viewMenu
@@ -465,9 +465,9 @@ private final class BSAppDelegate: NSObject, NSApplicationDelegate, NSWindowDele
 
     private func buildWindow() {
         let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
-            ?? NSRect(x: 0, y: 0, width: 1440, height: 1140)
-        let targetW = min(CGFloat(1180), max(CGFloat(940), visible.width - 40))
-        let targetH = min(CGFloat(1090), max(CGFloat(620), visible.height - 48))
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 1160)
+        let targetW = min(CGFloat(1240), max(CGFloat(940), visible.width - 40))
+        let targetH = min(CGFloat(1110), max(CGFloat(620), visible.height - 48))
         let frame = NSRect(x: 0, y: 0, width: targetW, height: targetH)
         let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
         let window = NSWindow(contentRect: frame, styleMask: style, backing: .buffered, defer: false)

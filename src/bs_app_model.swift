@@ -441,7 +441,7 @@ internal final class BSAppModel: ObservableObject {
         techDetails = enabled
         if enabled {
             probeSdkAsync()
-            showToast("Technical Details unlocked — 09 DEVELOPER tab available", canUndo: false)
+            showToast("Developer mode enabled — 09 DEVELOPER tab available", canUndo: false)
         } else if activeTab == .developer {
             activeTab = .overview
         }
