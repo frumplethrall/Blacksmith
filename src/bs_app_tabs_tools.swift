@@ -58,49 +58,7 @@ internal struct BSPatronsCatalogTab: View {
             }
         }
 
-        // Real drag-and-drop .patron installer drop zone
-        VStack(spacing: 8) {
-            Text("Drop a .patron Bundle Here to Install")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(dropTargeted ? BSTheme.iceBright : BSTheme.textPrimary)
-            Text("Patrons are verified statically via Contents/Resources/manifest.conf (zero dlopen) and copied into \(model.displayPath(model.patronsDir)).")
-                .font(.system(size: 12))
-                .foregroundStyle(BSTheme.textSecondary)
-                .multilineTextAlignment(.center)
-            HStack(spacing: 8) {
-                BSMonoPill(text: "Verified against Forge C23 ABI v1")
-                BSStatusBadge(
-                    text: model.installerState.overlayPatronInstalled ? "OVERLAY PATRON READY" : "OVERLAY PATRON RECOMMENDED",
-                    tone: model.installerState.overlayPatronInstalled ? .ok : .warn
-                )
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(18)
-        .background(dropTargeted ? BSTheme.bgRowSelected : BSTheme.bgElevated)
-        .overlay(
-            RoundedRectangle(cornerRadius: BSTheme.radiusMd)
-                .stroke(dropTargeted ? BSTheme.sky : BSTheme.borderDefault, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
-        )
-        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
-        .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted) { providers in
-            guard !providers.isEmpty else { return false }
-            for provider in providers {
-                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                    var url: URL? = nil
-                    if let data = item as? Data {
-                        url = URL(dataRepresentation: data, relativeTo: nil)
-                    } else if let direct = item as? URL {
-                        url = direct
-                    }
-                    guard let path = url?.path else { return }
-                    Task { @MainActor in
-                        model.importPatronFromPath(path)
-                    }
-                }
-            }
-            return true
-        }
+        patronDropZone
 
         // One-click Recommended First Patrons starter pack (Vulkan, DXVK, Display, GDI, Overlay)
         if !model.starterPatronsInstalled || !model.starterPatronsStatus.isEmpty {
@@ -196,6 +154,46 @@ internal struct BSPatronsCatalogTab: View {
                     .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
                 }
             }
+        }
+    }
+
+    private var patronDropZone: some View {
+        VStack(spacing: 8) {
+            Text("Drop a .patron Bundle Here to Install")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(dropTargeted ? BSTheme.iceBright : BSTheme.textPrimary)
+            Text("Patrons are verified statically via Contents/Resources/manifest.conf (zero dlopen) and copied into \(model.displayPath(model.patronsDir)).")
+                .font(.system(size: 12))
+                .foregroundStyle(BSTheme.textSecondary)
+                .multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                BSMonoPill(text: "Verified against Forge C23 ABI v1")
+                BSStatusBadge(
+                    text: model.installerState.overlayPatronInstalled ? "OVERLAY PATRON READY" : "OVERLAY PATRON RECOMMENDED",
+                    tone: model.installerState.overlayPatronInstalled ? .ok : .warn
+                )
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(18)
+        .background(dropTargeted ? BSTheme.bgRowSelected : BSTheme.bgElevated)
+        .overlay(
+            RoundedRectangle(cornerRadius: BSTheme.radiusMd)
+                .stroke(dropTargeted ? BSTheme.sky : BSTheme.borderDefault, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted) { providers in
+            guard !providers.isEmpty else { return false }
+            for provider in providers {
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    var url: URL? = nil
+                    if let data = item as? Data { url = URL(dataRepresentation: data, relativeTo: nil) }
+                    else if let direct = item as? URL { url = direct }
+                    guard let path = url?.path else { return }
+                    Task { @MainActor in model.importPatronFromPath(path) }
+                }
+            }
+            return true
         }
     }
 }
