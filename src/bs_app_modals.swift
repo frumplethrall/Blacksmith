@@ -75,6 +75,8 @@ internal struct BSModalOverlayHost: View {
                 BSScaffoldModal(model: model)
             case .patronMasterlist:
                 BSPatronMasterlistModal(model: model)
+            case .shelvesMasterlist:
+                BSShelvesMasterlistModal(model: model)
             case .none:
                 EmptyView()
             }
@@ -353,14 +355,17 @@ private struct BSScaffoldModal: View {
     }
 }
 
-private struct BSPatronMasterlistModal: View {
+private struct BSMasterlistModalShell<Actions: View, Content: View>: View {
     @ObservedObject var model: BSAppModel
+    let title: String
+    let subtitle: String
+    let updateCount: Int
+    @ViewBuilder let headerActions: () -> Actions
+    @ViewBuilder let content: () -> Content
 
     var body: some View {
-        let updCount = model.patronMasterlistUpdateCount
         VStack(spacing: 0) {
-            modalHeader(title: "Official Patron Masterlist") { model.activeModal = .none }
-
+            modalHeader(title: title) { model.activeModal = .none }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
@@ -368,31 +373,25 @@ private struct BSPatronMasterlistModal: View {
                             Text("GITHUB RELEASES (frumplethrall)")
                                 .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(BSTheme.sky)
-                            Text("One-Click SHA-256 Verified Patron Install & Update")
+                            Text(subtitle)
                                 .font(.system(size: 13.5, weight: .bold))
                                 .foregroundStyle(BSTheme.textPrimary)
                         }
                         Spacer()
-                        if updCount > 0 {
-                            BSStatusBadge(
-                                text: "\(updCount) UPDATE\(updCount == 1 ? "" : "S") AVAILABLE",
-                                tone: .warn
-                            )
+                        if updateCount > 0 {
+                            BSStatusBadge(text: "\(updateCount) UPDATE\(updateCount == 1 ? "" : "S") AVAILABLE", tone: .warn)
                         }
+                        headerActions()
                     }
-
-                    BSMasterlistPatronsSection(model: model)
+                    content()
                 }
                 .padding(16)
             }
             .frame(maxHeight: 520)
-
             HStack(spacing: 10) {
-                Button(model.updatesChecking ? "Checking…" : "↻ Check Updates") {
-                    model.checkUpdatesAsync(silent: false)
-                }
-                .buttonStyle(BSButtonStyle(kind: .secondary))
-                .disabled(model.updatesChecking)
+                Button(model.updatesChecking ? "Checking…" : "↻ Check Updates") { model.checkUpdatesAsync(silent: false) }
+                    .buttonStyle(BSButtonStyle(kind: .secondary))
+                    .disabled(model.updatesChecking)
                 if !model.updatesCheckedAt.isEmpty {
                     Text("Checked \(model.updatesCheckedAt)")
                         .font(.system(size: 11, design: .monospaced))
@@ -414,6 +413,44 @@ private struct BSPatronMasterlistModal: View {
         .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderPill, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
         .shadow(color: .black.opacity(0.75), radius: 28, y: 12)
+    }
+}
+
+private struct BSPatronMasterlistModal: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        BSMasterlistModalShell(
+            model: model,
+            title: "Official Patron Masterlist",
+            subtitle: "One-Click SHA-256 Verified Patron Install & Update",
+            updateCount: model.patronMasterlistUpdateCount,
+            headerActions: { EmptyView() },
+            content: { BSMasterlistPatronsSection(model: model) }
+        )
+    }
+}
+
+private struct BSShelvesMasterlistModal: View {
+    @ObservedObject var model: BSAppModel
+
+    var body: some View {
+        let pending = model.shelvesMasterlistPendingItems
+        let busyAll = (model.activeInstallKey == "all-shelves-casts")
+        BSMasterlistModalShell(
+            model: model,
+            title: "Official Shelves & Casts Masterlist",
+            subtitle: "One-Click Install & Update into App Support",
+            updateCount: model.shelvesMasterlistUpdateCount,
+            headerActions: {
+                Button(busyAll ? "Installing All…" : (pending.isEmpty ? "All Up to Date" : "Install All (\(pending.count))")) {
+                    model.installAllShelvesAndCasts()
+                }
+                .buttonStyle(BSButtonStyle(kind: pending.isEmpty ? .secondary : .primary))
+                .disabled(!model.activeInstallKey.isEmpty || pending.isEmpty)
+            },
+            content: { BSMasterlistShelvesAndCastsSection(model: model) }
+        )
     }
 }
 

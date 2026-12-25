@@ -76,6 +76,13 @@ internal extension BSAppModel {
         }
     }
 
+    func openShelvesMasterlistModal() {
+        activeModal = .shelvesMasterlist
+        if masterlistShelvesAndCasts.isEmpty && !updatesChecking {
+            checkUpdatesAsync(silent: true)
+        }
+    }
+
     func openNextSetupStep() {
         if !installerState.bundledRuntimeReady
             || !wineStatus.bridgeSynced
