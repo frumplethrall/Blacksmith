@@ -22,6 +22,7 @@
 #include "bs_shopkeep_config.h"
 #include "bs_shopkeep_host.h"
 #include "bs_shopkeep_hotkeys.h"
+#include "bs_shopkeep_patron_manifest.h"
 #include "bs_shopkeep_policy.h"
 #include "bs_shopkeep_version.h"
 
