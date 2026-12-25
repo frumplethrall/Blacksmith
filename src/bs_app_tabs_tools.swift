@@ -527,11 +527,6 @@ internal struct BSRuntimesTab: View {
             .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
         }
 
-        // Recommended First Patrons Setup Card (Vulkan, DXVK, Display, GDI, Overlay in one click)
-        if !model.starterPatronsInstalled || !model.starterPatronsStatus.isEmpty {
-            BSRecommendedFirstPatronsCard(model: model)
-        }
-
         // Discovered Runner Shelves (strictly from App Data Root)
         VStack(alignment: .leading, spacing: 10) {
             Text("INSTALLED WINE / RUNNER SHELVES (\(model.displayPath(model.shelvesDir)))")

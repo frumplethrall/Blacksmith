@@ -76,6 +76,20 @@ internal extension BSAppModel {
         }
     }
 
+    func openNextSetupStep() {
+        if !installerState.bundledRuntimeReady
+            || !wineStatus.bridgeSynced
+            || !steamReady
+            || !installerState.notprotonSteamHooked
+        {
+            activeTab = .runtimes
+        } else if !starterPatronsInstalled {
+            activeTab = .catalog
+        } else {
+            activeTab = .runtimes
+        }
+    }
+
     var masterlistShelves: [BSUpdateItem] {
         updateItems.filter { $0.kind == BS_APP_UPD_SHELF }
     }
@@ -96,11 +110,11 @@ internal extension BSAppModel {
             return !conflicts.isEmpty
         case .catalog:
             return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_PATRONS)) != 0
+                || !starterPatronsInstalled
         case .runtimes:
             return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_RUNTIMES)) != 0
                 || !installerState.bundledRuntimeReady
                 || !wineStatus.bridgeSynced
-                || !starterPatronsInstalled
         case .shelves:
             return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_SHELVES)) != 0
         case .stores:
@@ -772,10 +786,6 @@ internal struct BSRecommendedFirstPatronsCard: View {
                 }
                 .buttonStyle(BSButtonStyle(kind: model.starterPatronsInstalled ? .secondary : .primary))
                 .disabled(!model.activeInstallKey.isEmpty || model.starterPatronsInstalled)
-                if model.activeTab != .catalog {
-                    Button("Open 03 Patrons →") { model.activeTab = .catalog }
-                        .buttonStyle(BSButtonStyle(kind: .secondary))
-                }
             }
         }
         .padding(14)

@@ -261,7 +261,7 @@ internal struct BSOverviewTab: View {
         // Auto-dismissing First-Run Prerequisites Callout (disappears once Wine, Steam, NotProton, and starter Patrons are ready)
         if !model.gameplayPrereqsMet {
             Button {
-                model.activeTab = .runtimes
+                model.openNextSetupStep()
             } label: {
                 HStack(alignment: .center, spacing: 14) {
                     VStack(alignment: .leading, spacing: 8) {
