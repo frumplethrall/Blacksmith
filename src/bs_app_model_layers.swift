@@ -65,9 +65,17 @@ internal struct BSWineStatus: Equatable {
     var patchesStagedInApp: Bool = false
     var clangReady: Bool = false
     var llvmMingwReady: Bool = false
+    var brewReady: Bool = false
+    var bisonReady: Bool = false
+    var pkgconfReady: Bool = false
+    var wineLibsReady: Bool = false
+    var mediaLibsReady: Bool = false
     var wineAppPath: String = ""
     var setupScriptPath: String = ""
     var llvmMingwBin: String = ""
+    var brewBin: String = ""
+    var missingWineDeps: String = ""
+    var wineDepsReady: Bool { bisonReady && pkgconfReady && wineLibsReady }
 }
 
 internal struct BSHotkeyRow: Identifiable, Equatable {
@@ -355,6 +363,8 @@ extension BSAppModel {
         let wOff = MemoryLayout<bs_app_wine_status_t>.offset(of: \.wine_app_path) ?? 0
         let sOff = MemoryLayout<bs_app_wine_status_t>.offset(of: \.setup_script_path) ?? 0
         let mOff = MemoryLayout<bs_app_wine_status_t>.offset(of: \.llvm_mingw_bin) ?? 0
+        let bOff = MemoryLayout<bs_app_wine_status_t>.offset(of: \.brew_bin) ?? 0
+        let dOff = MemoryLayout<bs_app_wine_status_t>.offset(of: \.missing_wine_deps) ?? 0
         wineStatus = BSWineStatus(
             wineInstalled: raw.pointee.wine_installed != 0,
             bridgeSynced: raw.pointee.bridge_synced != 0,
@@ -363,9 +373,16 @@ extension BSAppModel {
             patchesStagedInApp: raw.pointee.patches_staged_in_app != 0,
             clangReady: raw.pointee.clang_ready != 0,
             llvmMingwReady: raw.pointee.llvm_mingw_ready != 0,
+            brewReady: raw.pointee.brew_ready != 0,
+            bisonReady: raw.pointee.bison_ready != 0,
+            pkgconfReady: raw.pointee.pkgconf_ready != 0,
+            wineLibsReady: raw.pointee.wine_libs_ready != 0,
+            mediaLibsReady: raw.pointee.media_libs_ready != 0,
             wineAppPath: appReadBoundedCString(base, offset: wOff, maxLen: 512),
             setupScriptPath: appReadBoundedCString(base, offset: sOff, maxLen: 512),
-            llvmMingwBin: appReadBoundedCString(base, offset: mOff, maxLen: 512)
+            llvmMingwBin: appReadBoundedCString(base, offset: mOff, maxLen: 512),
+            brewBin: appReadBoundedCString(base, offset: bOff, maxLen: 256),
+            missingWineDeps: appReadBoundedCString(base, offset: dOff, maxLen: 256)
         )
     }
 
@@ -489,6 +506,77 @@ extension BSAppModel {
             appendWineSetupLog("[ERROR] \(msg)\n")
             showToast(msg, canUndo: false)
         }
+    }
+
+    private func launchWineScript(args: [String], startLog: String, startStatus: String, okMsg: String, failLabel: String) {
+        wineSetupBusy = true
+        wineSetupLog = startLog
+        wineSetupStatus = startStatus
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        proc.arguments = args
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = pipe
+        wineSetupProcess = proc
+        pipe.fileHandleForReading.readabilityHandler = { [weak self] fh in
+            let data = fh.availableData
+            if data.isEmpty { return }
+            if let text = String(data: data, encoding: .utf8), !text.isEmpty {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !self.terminating else { return }
+                    self.appendWineSetupLog(text)
+                }
+            }
+        }
+        proc.terminationHandler = { [weak self] finished in
+            pipe.fileHandleForReading.readabilityHandler = nil
+            let tail = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let ok = (finished.terminationStatus == 0 && finished.terminationReason == .exit)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.wineSetupProcess = nil; self.wineSetupBusy = false
+                if self.terminating { return }
+                if !tail.isEmpty { self.appendWineSetupLog(tail) }
+                self.reloadWineStatus()
+                let msg = ok ? okMsg : "\(failLabel) stopped (exit \(finished.terminationStatus)). Review log below."
+                self.wineSetupStatus = msg; self.showToast(msg, canUndo: false)
+            }
+        }
+        do { try proc.run() } catch {
+            pipe.fileHandleForReading.readabilityHandler = nil; wineSetupProcess = nil; wineSetupBusy = false
+            let msg = redactHome("Failed to launch \(failLabel): \(error.localizedDescription)")
+            wineSetupStatus = msg; appendWineSetupLog("[ERROR] \(msg)\n"); showToast(msg, canUndo: false)
+        }
+    }
+
+    func startWineDepsInstall() {
+        if wineSetupBusy || terminating { return }
+        reloadWineStatus()
+        guard wineStatus.patchesStagedInApp else {
+            wineSetupStatus = "Blacksmith.app is missing wine-setup/bs_setup_wine.py."
+            showToast(wineSetupStatus, canUndo: false); return
+        }
+        guard wineStatus.brewReady else { installHomebrewInTerminal(); return }
+        launchWineScript(
+            args: ["-B", wineStatus.setupScriptPath, "--install-deps-only"],
+            startLog: "Installing Wine 11.23 Homebrew build & runtime dependencies (bison, pkgconf, freetype, gnutls, sdl2, media codecs)…\n",
+            startStatus: "Installing Wine 11.23 dependencies via Homebrew…",
+            okMsg: "Installed Wine 11.23 build & runtime dependencies.", failLabel: "Wine dependency install"
+        )
+    }
+
+    func installHomebrewInTerminal() {
+        if terminating { return }
+        let cmdPath = "\(cacheDir)/install_homebrew.command"
+        let script = "#!/bin/sh\necho '=== Installing Homebrew for Blacksmith Wine Dependencies ==='\n/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"\necho ''\necho 'Homebrew installation finished. Return to Blacksmith and click Rescan.'\n"
+        _ = cacheDir.withCString { bs_os_mkdir_p($0) }
+        let rc = script.withCString { sp in cmdPath.withCString { cp in bs_os_write_file_atomic(cp, sp, strlen(sp)) } }
+        guard rc == 0 else { showToast("Unable to write Homebrew launcher script", canUndo: false); return }
+        _ = cmdPath.withCString { bs_os_chmod($0, 0o755) }
+        NSWorkspace.shared.open(URL(fileURLWithPath: cmdPath))
+        let msg = "Opened Terminal to install Homebrew — click Rescan once installation finishes."
+        wineSetupStatus = msg; appendWineSetupLog("[Homebrew] Opened Terminal installer script.\n"); showToast(msg, canUndo: false)
     }
 
     func startLlvmMingwInstall() {
