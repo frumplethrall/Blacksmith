@@ -31,34 +31,19 @@ internal struct BSPatronsCatalogTab: View {
     var body: some View {
         BSSectionHeader(kicker: "Out-of-Tree .patron Packages", title: "Patrons") {
             HStack(spacing: 8) {
-                Button {
-                    model.openPatronMasterlistModal()
-                } label: {
-                    HStack(spacing: 6) {
-                        Text("Masterlist")
-                        if model.hasPatronMasterlistUpdateAlert {
-                            BSYellowAlertBadge()
-                        }
-                    }
-                }
-                .buttonStyle(BSButtonStyle(kind: .secondary))
-                .overlay(
-                    RoundedRectangle(cornerRadius: BSTheme.radiusMd)
-                        .stroke(model.hasPatronMasterlistUpdateAlert ? BSTheme.statusWarn : Color.clear, lineWidth: 1)
-                )
-                .help(
-                    model.patronMasterlistUpdateCount > 0
+                BSMasterlistButton(
+                    title: "Masterlist",
+                    hasAlert: model.hasPatronMasterlistUpdateAlert,
+                    helpText: model.patronMasterlistUpdateCount > 0
                         ? "\(model.patronMasterlistUpdateCount) Patron update\(model.patronMasterlistUpdateCount == 1 ? "" : "s") available in the Official Masterlist"
                         : "Browse & install official Patrons from the Masterlist"
-                )
+                ) { model.openPatronMasterlistModal() }
                 Button("Open Patrons Folder") { model.openPatronsFolder() }
                     .buttonStyle(BSButtonStyle(kind: .secondary))
                 Button("+ Import .patron…") { model.promptImportPatronPanel() }
                     .buttonStyle(BSButtonStyle(kind: .primary))
             }
         }
-
-        patronDropZone
 
         // One-click Recommended First Patrons starter pack (Vulkan, DXVK, Display, GDI, Overlay)
         if !model.starterPatronsInstalled || !model.starterPatronsStatus.isEmpty {
@@ -78,34 +63,7 @@ internal struct BSPatronsCatalogTab: View {
                 .buttonStyle(BSButtonStyle(kind: .secondary))
         }
 
-        if filteredInstalled.isEmpty {
-            VStack(spacing: 10) {
-                Text(model.patrons.isEmpty
-                     ? "No Patrons currently installed. Open the Masterlist, drag any .patron bundle above, or click Import .patron…."
-                     : "No installed Patrons match '\(searchText)'.")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(BSTheme.textMuted)
-                    .multilineTextAlignment(.center)
-                if model.patrons.isEmpty {
-                    Button {
-                        model.openPatronMasterlistModal()
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text("Browse Patron Masterlist…")
-                            if model.hasPatronMasterlistUpdateAlert {
-                                BSYellowAlertBadge()
-                            }
-                        }
-                    }
-                    .buttonStyle(BSButtonStyle(kind: .primary))
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(20)
-            .background(BSTheme.bgPanel)
-            .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
-            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
-        } else {
+        if !filteredInstalled.isEmpty {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(filteredInstalled) { p in
                     VStack(alignment: .leading, spacing: 10) {
@@ -154,6 +112,37 @@ internal struct BSPatronsCatalogTab: View {
                     .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
                 }
             }
+        } else if !model.patrons.isEmpty {
+            Text("No installed Patrons match '\(searchText)'.")
+                .font(.system(size: 12.5))
+                .foregroundStyle(BSTheme.textMuted)
+                .frame(maxWidth: .infinity)
+                .padding(20)
+                .background(BSTheme.bgPanel)
+                .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
+        }
+
+        patronDropZone
+
+        if model.patrons.isEmpty {
+            VStack(spacing: 10) {
+                Text("No Patrons currently installed. Drag a .patron bundle above, click Import .patron…, or browse the Official Masterlist.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(BSTheme.textMuted)
+                    .multilineTextAlignment(.center)
+                BSMasterlistButton(
+                    title: "Browse Patron Masterlist…",
+                    hasAlert: model.hasPatronMasterlistUpdateAlert,
+                    helpText: "Open the Official Patron Masterlist",
+                    kind: .primary
+                ) { model.openPatronMasterlistModal() }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(20)
+            .background(BSTheme.bgPanel)
+            .overlay(RoundedRectangle(cornerRadius: BSTheme.radiusMd).stroke(BSTheme.borderDefault, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: BSTheme.radiusMd))
         }
     }
 
