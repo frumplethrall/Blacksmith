@@ -139,7 +139,7 @@ internal extension BSAppModel {
                 || !installerState.bundledRuntimeReady
                 || !wineStatus.bridgeSynced
         case .shelves:
-            return hasShelvesMasterlistUpdateAlert
+            return hasShelvesMasterlistUpdateAlert || shelves.isEmpty
         case .stores:
             return (updateTabAlerts & UInt32(BS_APP_TAB_ALERT_STORES)) != 0
                 || !steamReady
@@ -459,6 +459,90 @@ internal extension BSAppModel {
                     summary = "Installed \(installed.joined(separator: ", ")); failed: \(failed.joined(separator: "; "))"
                 }
                 self.showToast(self.redactHome(summary), canUndo: false)
+                self.checkUpdatesAsync(silent: true)
+            }
+        }
+    }
+
+    var starterShelfSpecs: [BSStarterPatronSpec] {
+        [
+            BSStarterPatronSpec(id: "shelf_mono", label: "Wine-Mono (.NET)"),
+            BSStarterPatronSpec(id: "shelf_steam", label: "Steamworks Bridge"),
+        ]
+    }
+
+    func isStarterShelfInstalled(_ id: String) -> Bool {
+        let target = id.lowercased()
+        return shelves.contains { $0.id.lowercased() == target }
+    }
+
+    var starterShelvesMissing: [BSStarterPatronSpec] {
+        starterShelfSpecs.filter { !isStarterShelfInstalled($0.id) }
+    }
+
+    var starterShelvesInstalledCount: Int {
+        starterShelfSpecs.count - starterShelvesMissing.count
+    }
+
+    var starterShelvesInstalled: Bool {
+        starterShelvesMissing.isEmpty
+    }
+
+    func installRecommendedShelves() {
+        if !activeInstallKey.isEmpty { return }
+        let missing = starterShelvesMissing
+        if missing.isEmpty {
+            let msg = "All \(starterShelfSpecs.count) recommended starter Shelves are already installed."
+            starterShelvesStatus = msg
+            showToast(msg, canUndo: false)
+            return
+        }
+        activeInstallKey = "starter-shelves"
+        starterShelvesStatus = "Installing \(missing.count) recommended Shelf package(s)…"
+        let ad = appDataDir
+        let sa = selfAppPath
+        DispatchQueue.global(qos: .userInitiated).async(group: opGroup) { [weak self] in
+            var installed: [String] = []
+            var failed: [String] = []
+            for (idx, spec) in missing.enumerated() {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !self.terminating else { return }
+                    self.starterShelvesStatus = "Installing \(spec.label) (\(idx + 1)/\(missing.count))…"
+                }
+                var ok = false
+                var msg = ""
+                if let buf = appAllocZeroed(CChar.self, count: 512) {
+                    defer { bs_mem_host_free(nil, buf) }
+                    let rc: Int32 = ad.withCString { adPtr in
+                        sa.withCString { saPtr in
+                            spec.id.withCString { idPtr in
+                                bs_app_updates_install(adPtr, saPtr, BS_APP_UPD_SHELF, idPtr, nil, nil, buf, 512)
+                            }
+                        }
+                    }
+                    ok = (rc == 0)
+                    msg = String(cString: buf)
+                }
+                if ok {
+                    installed.append(spec.label)
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, !self.terminating else { return }
+                        self.refreshAllSync()
+                    }
+                } else {
+                    failed.append(msg.isEmpty ? spec.label : "\(spec.label) (\(msg))")
+                }
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.terminating else { return }
+                self.activeInstallKey = ""
+                self.refreshAllSync()
+                let summary = failed.isEmpty
+                    ? "Installed \(installed.count) recommended Shelf package(s): \(installed.joined(separator: ", "))"
+                    : (installed.isEmpty ? "Starter Shelves install failed: \(failed.joined(separator: "; "))" : "Installed \(installed.joined(separator: ", ")); failed: \(failed.joined(separator: "; "))")
+                let safe = self.redactHome(summary)
+                self.starterShelvesStatus = safe
+                self.showToast(safe, canUndo: false)
                 self.checkUpdatesAsync(silent: true)
             }
         }

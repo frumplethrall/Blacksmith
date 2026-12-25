@@ -363,7 +363,6 @@ internal final class BSAppModel: ObservableObject {
     @Published var cacheFiles: [BSCacheFileRow] = []
     @Published var selectedCachePaths: Set<String> = []
     @Published var compatSnippetText: String = ""
-
     @Published var updateItems: [BSUpdateItem] = []
     @Published var updatesChecking: Bool = false
     @Published var updatesCheckedAt: String = ""
@@ -371,6 +370,7 @@ internal final class BSAppModel: ObservableObject {
     @Published var updateTabAlerts: UInt32 = 0
     @Published var activeInstallKey: String = ""
     @Published var starterPatronsStatus: String = ""
+    @Published var starterShelvesStatus: String = ""
     @Published var customRepoInput: String = ""
     @Published var customRepoStatus: String = ""
     @Published var customRepoBusy: Bool = false
