@@ -1094,34 +1094,44 @@ extension BSAppModel {
             hotkeyEventMonitor = nil
         }
         recordingHotkeyId = nil
+        recordingPatronHotkeyId = nil
+    }
+
+    private func installHotkeyMonitor(_ onCapture: @escaping @MainActor (UInt16, UInt16) -> Void) {
+        hotkeyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
+            guard let self else { return ev }
+            let kc = ev.keyCode
+            let flags = ev.modifierFlags.intersection([.command, .control, .option, .shift])
+            if kc == 53 && flags.isEmpty {
+                Task { @MainActor in self.cancelHotkeyRecording() }
+                return nil
+            }
+            if kc >= 54 && kc <= 63 { return nil }
+            var mods: UInt16 = 0
+            if flags.contains(.command) { mods |= UInt16(BS_WINDOW_MOD_CMD.rawValue) }
+            if flags.contains(.control) { mods |= UInt16(BS_WINDOW_MOD_CTRL.rawValue) }
+            if flags.contains(.option) { mods |= UInt16(BS_WINDOW_MOD_OPT.rawValue) }
+            if flags.contains(.shift) { mods |= UInt16(BS_WINDOW_MOD_SHIFT.rawValue) }
+            Task { @MainActor in onCapture(kc, mods) }
+            return nil
+        }
     }
 
     func startRecordingHotkey(_ hotkeyId: UInt32) {
         cancelHotkeyRecording()
         hotkeyError = ""
         recordingHotkeyId = hotkeyId
-        hotkeyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] ev in
-            guard let self else { return ev }
-            let kc = ev.keyCode
-            let flags = ev.modifierFlags.intersection([.command, .control, .option, .shift])
-            // Escape with no primary modifiers cancels recording cleanly
-            if kc == 53 && flags.isEmpty {
-                Task { @MainActor in self.cancelHotkeyRecording() }
-                return nil
-            }
-            // Ignore bare modifier keys (Cmd/Shift/Opt/Ctrl/Fn: 54..63)
-            if kc >= 54 && kc <= 63 {
-                return nil
-            }
-            var mods: UInt16 = 0
-            if flags.contains(.command) { mods |= UInt16(BS_WINDOW_MOD_CMD.rawValue) }
-            if flags.contains(.control) { mods |= UInt16(BS_WINDOW_MOD_CTRL.rawValue) }
-            if flags.contains(.option) { mods |= UInt16(BS_WINDOW_MOD_OPT.rawValue) }
-            if flags.contains(.shift) { mods |= UInt16(BS_WINDOW_MOD_SHIFT.rawValue) }
-            Task { @MainActor in
-                self.commitHotkeyBinding(hotkeyId: hotkeyId, keycode: kc, modifiers: mods)
-            }
-            return nil
+        installHotkeyMonitor { [weak self] kc, mods in
+            self?.commitHotkeyBinding(hotkeyId: hotkeyId, keycode: kc, modifiers: mods)
+        }
+    }
+
+    func startRecordingPatronHotkey(patronStem: String, actionId: String) {
+        cancelHotkeyRecording()
+        hotkeyError = ""
+        recordingPatronHotkeyId = "\(patronStem).\(actionId)"
+        installHotkeyMonitor { [weak self] kc, mods in
+            self?.commitPatronHotkeyBinding(patronStem: patronStem, actionId: actionId, keycode: kc, modifiers: mods)
         }
     }
 
@@ -1214,6 +1224,41 @@ extension BSAppModel {
         }
         let label = hotkeys.first(where: { $0.hotkeyId == hotkeyId })?.label ?? "Hotkey"
         saveHotkeyTable(tbl, toast: "Unbound \(label)")
+    }
+
+    private func updatePatronHotkeyBinding(patronStem: String, actionId: String,
+                                           keycode: UInt16, modifiers: UInt16, toastPrefix: String) {
+        cancelHotkeyRecording()
+        var label = actionId
+        let bind = bs_window_hotkey_bind_t(keycode: keycode, modifiers: modifiers)
+        let disp = formatHotkeyDisplay(bind)
+        let updated = patronHotkeyGroups.map { g -> BSPatronHotkeyGroup in
+            if g.patronStem != patronStem { return g }
+            return BSPatronHotkeyGroup(
+                patronStem: g.patronStem, patronTitle: g.patronTitle,
+                patronVersion: g.patronVersion, enabled: g.enabled,
+                rows: g.rows.map { r in
+                    if r.actionId != actionId { return r }
+                    label = r.label
+                    return BSPatronHotkeyRow(
+                        patronStem: r.patronStem, actionId: r.actionId, label: r.label,
+                        display: disp, keycode: keycode, modifiers: modifiers,
+                        defaultKeycode: r.defaultKeycode, defaultModifiers: r.defaultModifiers
+                    )
+                }
+            )
+        }
+        saveAllHotkeys(core: buildHotkeyTableFromRows(), groups: updated, toast: "\(toastPrefix) \(label)")
+    }
+
+    func commitPatronHotkeyBinding(patronStem: String, actionId: String, keycode: UInt16, modifiers: UInt16) {
+        updatePatronHotkeyBinding(patronStem: patronStem, actionId: actionId,
+                                  keycode: keycode, modifiers: modifiers, toastPrefix: "Updated")
+    }
+
+    func unbindPatronHotkey(patronStem: String, actionId: String) {
+        updatePatronHotkeyBinding(patronStem: patronStem, actionId: actionId,
+                                  keycode: UInt16(BS_WINDOW_KEYCODE_UNBOUND), modifiers: 0, toastPrefix: "Unbound")
     }
 
     func resetHotkeysToDefaults() {
