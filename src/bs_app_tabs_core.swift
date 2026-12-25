@@ -256,9 +256,7 @@ internal struct BSOverviewTab: View {
             }
         }
 
-        BSAppUpdateBanner(model: model)
-
-        // Auto-dismissing First-Run Prerequisites Callout (disappears once Wine, Steam, NotProton, and starter Patrons are ready)
+        // Single top-of-Overview alert: First-Time Setup only during initial setup; update notices once ready
         if !model.gameplayPrereqsMet {
             Button {
                 model.openNextSetupStep()
@@ -268,29 +266,24 @@ internal struct BSOverviewTab: View {
                         Text("FIRST-TIME SETUP REQUIRED")
                             .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                             .foregroundStyle(BSTheme.statusWarn)
-                        Text("To play games, you need WINE, Steam, NotProton, and the recommended starter Patrons. Click me to start.")
-                            .font(.system(size: 14.5, weight: .bold))
+                        Text("Set up Blacksmith in order: Engine → Wine → Steam → NotProton → Compatibility Layer, plus starter Patrons & Shelves. Click to start.")
+                            .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(BSTheme.textPrimary)
-                        HStack(spacing: 8) {
+                        HStack(spacing: 6) {
+                            BSStatusBadge(text: model.coreEngineReady ? "✓ 1. ENGINE" : "○ 1. ENGINE FIRST", tone: model.coreEngineReady ? .ok : .warn)
+                            BSStatusBadge(text: model.wineStatus.bridgeSynced ? "✓ 2. WINE 11.23" : "○ 2. WINE 11.23", tone: model.wineStatus.bridgeSynced ? .ok : .warn)
+                            BSStatusBadge(text: model.steamReady ? "✓ 3. STEAM" : "○ 3. STEAM", tone: model.steamReady ? .ok : .warn)
+                            BSStatusBadge(text: model.installerState.notprotonSteamHooked ? "✓ 4. NOTPROTON" : "○ 4. NOTPROTON", tone: model.installerState.notprotonSteamHooked ? .ok : .warn)
+                            BSStatusBadge(text: model.installerState.steamDefaultIsBlacksmith ? "✓ 5. COMPAT DEFAULT" : "○ 5. COMPAT DEFAULT", tone: model.installerState.steamDefaultIsBlacksmith ? .ok : .warn)
+                        }
+                        HStack(spacing: 6) {
                             BSStatusBadge(
-                                text: model.wineStatus.bridgeSynced ? "✓ WINE 11.23 READY" : "○ INSTALL WINE 11.23",
-                                tone: model.wineStatus.bridgeSynced ? .ok : .warn
-                            )
-                            BSStatusBadge(
-                                text: model.steamReady ? "✓ STEAM READY" : "○ INSTALL STEAM",
-                                tone: model.steamReady ? .ok : .warn
-                            )
-                            BSStatusBadge(
-                                text: model.installerState.notprotonSteamHooked
-                                    ? "✓ NOTPROTON HOOKED"
-                                    : (model.installerState.notprotonAppFound ? "○ ENABLE NOTPROTON" : "○ INSTALL NOTPROTON"),
-                                tone: model.installerState.notprotonSteamHooked ? .ok : .warn
-                            )
-                            BSStatusBadge(
-                                text: model.starterPatronsInstalled
-                                    ? "✓ STARTER PATRONS (\(model.starterPatronsInstalledCount)/\(model.starterPatronSpecs.count))"
-                                    : "○ STARTER PATRONS (\(model.starterPatronsInstalledCount)/\(model.starterPatronSpecs.count))",
+                                text: "\(model.starterPatronsInstalled ? "✓" : "○") PATRONS (\(model.starterPatronsInstalledCount)/\(model.starterPatronSpecs.count))",
                                 tone: model.starterPatronsInstalled ? .ok : .warn
+                            )
+                            BSStatusBadge(
+                                text: "\(model.starterShelvesInstalled ? "✓" : "○") SHELVES (\(model.starterShelvesInstalledCount)/\(model.starterShelfSpecs.count))",
+                                tone: model.starterShelvesInstalled ? .ok : .warn
                             )
                         }
                     }
@@ -314,6 +307,8 @@ internal struct BSOverviewTab: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+        } else {
+            BSAppUpdateBanner(model: model)
         }
 
         // 4 Telemetry Cards
@@ -378,7 +373,7 @@ internal struct BSOverviewTab: View {
                 statusRow("Blacksmith Core",
                           model.techDetails
                               ? (model.installerState.bundledRuntimeReady ? "Ready (blacksmith.bsmith + Shopkeep Runner)" : "SDK-Only Mode (No Runtime Staged)")
-                              : (model.installerState.bundledRuntimeReady ? "Installed and ready to launch games" : "Not installed yet — click Install Core above"))
+                              : (model.installerState.bundledRuntimeReady ? "Installed and ready to launch games" : "Not installed yet — install first in 04 Runtimes"))
                 statusRow("Wine 11.23 + FEX",
                           model.wineStatus.bridgeSynced
                               ? (model.techDetails ? "Ready (Upstream Wine 11.23 + MIT FEX)" : "Ready to run Windows games")
@@ -404,9 +399,9 @@ internal struct BSOverviewTab: View {
             }
 
             HStack(spacing: 8) {
-                if !model.installerState.notprotonSteamHooked {
-                    Button("Set Up Steam & NotProton →") {
-                        model.activeTab = .stores
+                if !model.canForceCompatStep {
+                    Button("Finish Setup in 04 Runtimes →") {
+                        model.activeTab = .runtimes
                     }
                     .buttonStyle(BSButtonStyle(kind: .primary))
                 } else {
@@ -597,6 +592,7 @@ internal struct BSBootOrderTab: View {
                     .disabled(model.testBuild.running)
                 Button("+ Import .patron…") { model.promptImportPatronPanel() }
                     .buttonStyle(BSButtonStyle(kind: .primary))
+                    .disabled(!model.canInstallLayers)
             }
         }
 
@@ -676,6 +672,7 @@ internal struct BSBootOrderTab: View {
                     HStack(spacing: 8) {
                         Button("Import .patron…") { model.promptImportPatronPanel() }
                             .buttonStyle(BSButtonStyle(kind: .primary))
+                            .disabled(!model.canInstallLayers)
                         Button("Open Patrons Folder") { model.openPatronsFolder() }
                             .buttonStyle(BSButtonStyle(kind: .secondary))
                     }
