@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +28,16 @@ LLVM_MINGW_NAME = f"llvm-mingw-{LLVM_MINGW_TAG}-ucrt-macos-universal"
 LLVM_MINGW_URL = (
     f"https://github.com/mstorsjo/llvm-mingw/releases/download/"
     f"{LLVM_MINGW_TAG}/{LLVM_MINGW_NAME}.tar.xz"
+)
+WINE_BREW_REQUIRED_DYLIBS = (
+    ("freetype", "libfreetype.6.dylib"),
+    ("gnutls", "libgnutls.30.dylib"),
+    ("sdl2", "libSDL2-2.0.0.dylib"),
+)
+WINE_BREW_OPTIONAL_DYLIBS = (
+    ("gstreamer", "libgstreamer-1.0.0.dylib"),
+    ("ffmpeg", "libavcodec.*.dylib"),
+    ("libusb", "libusb-1.0.0.dylib"),
 )
 
 
@@ -111,6 +122,70 @@ def ensure_llvm_mingw_bin(work_root: Path, explicit: Path | None, app_data: Path
     if not (dest_bin / "arm64ec-w64-mingw32-gcc").is_file():
         raise RuntimeError(f"Downloaded llvm-mingw missing arm64ec-w64-mingw32-gcc in {dest_bin}")
     return dest_bin
+
+
+def find_brew() -> Path | None:
+    for cand in (Path("/opt/homebrew/bin/brew"), Path("/usr/local/bin/brew")):
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return cand
+    w = shutil.which("brew")
+    return Path(w) if w else None
+
+
+def detect_brew_prefix(brew: Path | None) -> Path:
+    if brew:
+        try:
+            out = subprocess.check_output([str(brew), "--prefix"], text=True, stderr=subprocess.DEVNULL).strip()
+            if out and Path(out).is_dir():
+                return Path(out)
+        except Exception:
+            pass
+    return Path("/opt/homebrew") if Path("/opt/homebrew/lib").is_dir() else Path("/usr/local")
+
+
+def parse_bison_major(version_text: str) -> int:
+    m = re.search(r"(?:GNU Bison\)\s*|\bbison\b[^\d]*)(\d+)\.", version_text, re.IGNORECASE)
+    return int(m.group(1)) if m else 0
+
+
+def find_bison3(brew_prefix: Path) -> Path | None:
+    cands = [brew_prefix / "opt/bison/bin/bison", Path("/opt/homebrew/opt/bison/bin/bison"), Path("/usr/local/opt/bison/bin/bison")]
+    if w := shutil.which("bison"):
+        cands.append(Path(w))
+    for c in dict.fromkeys(cands):
+        if not (c.is_file() and os.access(c, os.X_OK)):
+            continue
+        try:
+            out = subprocess.check_output([str(c), "--version"], text=True, stderr=subprocess.STDOUT)
+            if parse_bison_major(out) >= 3:
+                return c
+        except Exception:
+            pass
+    return None
+
+
+def find_pkgconf(brew_prefix: Path) -> Path | None:
+    for name in ("pkg-config", "pkgconf"):
+        for base in (brew_prefix / "bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin")):
+            if (cand := base / name).is_file() and os.access(cand, os.X_OK):
+                return cand
+        if w := shutil.which(name):
+            return Path(w)
+    return None
+
+
+def probe_wine_brew_deps() -> dict[str, object]:
+    brew = find_brew()
+    prefix = detect_brew_prefix(brew)
+    lib_dir = prefix / "lib"
+    bison3, pkgconf = find_bison3(prefix), find_pkgconf(prefix)
+    missing_req = [*([] if bison3 else ["bison"]), *([] if pkgconf else ["pkgconf"])]
+    missing_req += [f for f, pat in WINE_BREW_REQUIRED_DYLIBS if not list(lib_dir.glob(pat))]
+    missing_opt = [f for f, pat in WINE_BREW_OPTIONAL_DYLIBS if not list(lib_dir.glob(pat))]
+    return {
+        "brew": brew, "brew_prefix": prefix, "bison3": bison3, "pkgconf": pkgconf,
+        "missing_required": missing_req, "missing_optional": missing_opt,
+    }
 
 
 def check_prereqs(setup_dir: Path, llvm_mingw: Path | None, app_data: Path) -> tuple[bool, list[str], Path | None]:
@@ -215,7 +290,12 @@ def run_self_test() -> int:
         staged = app / "Contents" / "SharedSupport" / "CrossOver" / "lib" / "wine" / "aarch64-unix" / "lsteamclient.so"
         assert staged.read_bytes() == b"MOCK_LSC", "lsteamclient.so was not staged into BlacksmithWINE.app"
         assert (ad / "Shelves" / "shelf_wine1123" / "shelf.conf").is_file()
-    log("[PASS] bs_setup_wine self-test verified (lsteamclient.so overlay + shelf_wine1123)")
+    assert parse_bison_major("bison (GNU Bison) 2.3") == 2
+    assert parse_bison_major("bison (GNU Bison) 3.8.2") == 3
+    assert parse_bison_major("not bison") == 0
+    dep_info = probe_wine_brew_deps()
+    assert isinstance(dep_info["missing_required"], list) and isinstance(dep_info["missing_optional"], list)
+    log("[PASS] bs_setup_wine self-test verified (lsteamclient.so overlay + shelf_wine1123 + dep probes)")
     return 0
 
 
